@@ -42,11 +42,16 @@ class RegistrationsTable
                 TextColumn::make('member.last_name')
                     ->label('Participante')
                     ->state(fn (Registration $record): string => $record->member?->full_name ?? '—')
-                    ->searchable(['member.first_name', 'member.last_name']),
+                    ->searchable(['first_name', 'last_name']),
                 TextColumn::make('registration_type')
                     ->label('Tipo')
                     ->badge()
                     ->sortable(),
+                TextColumn::make('sale_quantities')
+                    ->label('Ud. S / A / NS')
+                    ->state(fn (Registration $record): ?string => $record->saleQuantitySummary())
+                    ->placeholder('—')
+                    ->tooltip('Unidades: socio / acompañante / no socio'),
                 TextColumn::make('status')
                     ->label('Estado')
                     ->badge()
@@ -60,6 +65,12 @@ class RegistrationsTable
                     ->label('Recargo')
                     ->money('EUR')
                     ->sortable(),
+                TextColumn::make('discount_amount')
+                    ->label('Bonificación')
+                    ->money('EUR'),
+                TextColumn::make('total_amount')
+                    ->label('Total')
+                    ->money('EUR'),
                 TextColumn::make('paid_at')
                     ->label('Pagada')
                     ->date('d/m/Y')

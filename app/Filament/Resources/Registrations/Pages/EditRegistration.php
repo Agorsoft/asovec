@@ -110,6 +110,10 @@ class EditRegistration extends EditRecord
 
     protected function mutateFormDataBeforeFill(array $data): array
     {
+        if ($this->record->isVentaEspecial()) {
+            return array_replace($data, $this->record->saleQuantities() ?? []);
+        }
+
         $type = $data['registration_type'] ?? null;
 
         if ($type instanceof RegistrationType) {
@@ -133,6 +137,14 @@ class EditRegistration extends EditRecord
 
     protected function mutateFormDataBeforeSave(array $data): array
     {
+        if ((float) $this->record->discount_amount > 0 && ! $this->record->isVentaEspecial()) {
+            return array_diff_key($data, array_flip(['event_id', 'registration_type', 'member_id', 'sponsor_member_id', 'amount', 'surcharge_amount', 'discount_amount']));
+        }
+
+        if ($this->record->isVentaEspecial()) {
+            return $data;
+        }
+
         $type = $data['registration_type'] ?? null;
 
         if ($type instanceof RegistrationType) {

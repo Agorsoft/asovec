@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Events\Pages;
 
+use App\Enums\EventType;
 use App\Filament\Resources\Events\EventResource;
 use App\Models\Registration;
 use Filament\Actions\Action;
@@ -50,14 +51,17 @@ class ViewEvent extends ViewRecord
                         fputcsv($stream, ['Fecha inicio', (string) ($event->start_date?->format('d/m/Y H:i') ?? '—')], ';');
                         fputcsv($stream, [], ';');
 
+                        $isSale = $event->event_type === EventType::Venta;
                         fputcsv($stream, [
                             'Nº inscripción',
                             'Participante',
                             'Tipo',
                             'Patrocinador',
                             'Estado',
+                            ...($isSale ? ['Ud. socio', 'Ud. acompañante', 'Ud. no socio'] : []),
                             'Base',
                             'Recargo',
+                            'Bonificación',
                             'Total',
                             'Método pago',
                             'Pagada',
@@ -66,6 +70,7 @@ class ViewEvent extends ViewRecord
 
                         /** @var Registration $registration */
                         foreach ($registrations as $registration) {
+                            $registration->setRelation('event', $event);
                             $base = (float) $registration->amount;
                             $surcharge = (float) $registration->surcharge_amount;
 
@@ -75,9 +80,11 @@ class ViewEvent extends ViewRecord
                                 $registration->registration_type?->value,
                                 $registration->sponsorMember?->full_name,
                                 $registration->status?->value,
+                                ...($isSale ? array_values($registration->saleQuantities()) : []),
                                 number_format($base, 2, '.', ''),
                                 number_format($surcharge, 2, '.', ''),
-                                number_format($base + $surcharge, 2, '.', ''),
+                                number_format((float) $registration->discount_amount, 2, '.', ''),
+                                number_format((float) $registration->total_amount, 2, '.', ''),
                                 $registration->payment_method,
                                 $registration->paid_at?->format('d/m/Y H:i'),
                                 $registration->notes,

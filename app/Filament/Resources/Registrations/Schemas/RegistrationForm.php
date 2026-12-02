@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Registrations\Schemas;
 
+use App\Enums\EventType;
 use App\Enums\Gender;
 use App\Enums\MemberStatus;
 use App\Enums\MemberType;
@@ -10,6 +11,7 @@ use App\Enums\RegistrationType;
 use App\Models\Association;
 use App\Models\Event;
 use App\Models\Member;
+use App\Models\Registration;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\DatePicker;
@@ -18,6 +20,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
@@ -35,7 +38,7 @@ class RegistrationForm
             RegistrationType::NoSocio->value => RegistrationType::NoSocio->getLabel(),
         ];
 
-        if ($event && (int) $event->max_companions_per_member > 0) {
+        if ($event && $event->event_type !== EventType::Venta && (int) $event->max_companions_per_member > 0) {
             $options[RegistrationType::Acompanante->value] = RegistrationType::Acompanante->getLabel();
         }
 
@@ -59,18 +62,39 @@ class RegistrationForm
                             ->preload()
                             ->required()
                             ->live()
+                            ->disabled(fn (?Registration $record): bool => ($record?->isVentaEspecial() ?? false) || (float) $record?->discount_amount > 0)
                             ->afterStateUpdated(function (Get $get, Set $set): void {
+                                if (DirectSaleForm::isSale($get) && self::currentType($get) === RegistrationType::Acompanante) {
+                                    $set('registration_type', null);
+                                }
+                                DirectSaleForm::reset($get, $set);
                                 self::syncEventContext($get, $set);
                                 self::syncPricing($get, $set);
                                 self::syncParticipantState($get, $set);
                             })
-                            ->columnSpan(4),
+                            ->columnSpan(5),
                         TextInput::make('registration_number')
                             ->label('Nº inscripción')
                             ->readOnly()
                             ->dehydrated(false)
                             ->placeholder('Se asigna al guardar')
-                            ->columnSpan(3),
+                            ->columnSpan(4),
+                        TextEntry::make('sale_unit_prices')
+                            ->label('Precios unitarios de la venta')
+                            ->state(function (Get $get): string {
+                                $event = self::currentEvent($get);
+
+                                return $event ? sprintf(
+                                    'Base: %s € · Bonif. socio: %s € · Bonif. acompañante: %s € · Recargo acompañante: %s € · Recargo no socio: %s €',
+                                    number_format((float) $event->base_price, 2, ',', '.'),
+                                    number_format((float) $event->member_discount, 2, ',', '.'),
+                                    number_format((float) $event->companion_discount, 2, ',', '.'),
+                                    number_format((float) $event->companion_surcharge, 2, ',', '.'),
+                                    number_format((float) $event->non_member_surcharge, 2, ',', '.'),
+                                ) : '';
+                            })
+                            ->visible(fn (Get $get, string $operation): bool => $operation === 'create' && DirectSaleForm::isSale($get))
+                            ->columnSpanFull(),
                         TextInput::make('registration_sequence')
                             ->label('Secuencia')
                             ->readOnly()
@@ -79,6 +103,7 @@ class RegistrationForm
                             ->numeric()
                             ->columnSpan(1),
                         TextInput::make('amount')
+                            ->dehydrated(fn (?Registration $record): bool => ! ($record?->isVentaEspecial() ?? false))
                             ->label('Importe base')
                             ->readOnly()
                             ->required()
@@ -86,6 +111,7 @@ class RegistrationForm
                             ->prefix('EUR')
                             ->columnSpan(2),
                         TextInput::make('surcharge_amount')
+                            ->dehydrated(fn (?Registration $record): bool => ! ($record?->isVentaEspecial() ?? false))
                             ->label('Recargo')
                             ->readOnly()
                             ->required()
@@ -93,9 +119,22 @@ class RegistrationForm
                             ->default(0)
                             ->prefix('EUR')
                             ->columnSpan(2),
+                        TextInput::make('discount_amount')
+                            ->label('Bonificación')
+                            ->readOnly()
+                            ->dehydrated(false)
+                            ->numeric()
+                            ->default(0)
+                            ->prefix('EUR')
+                            ->columnSpan(2),
                         TextInput::make('total_amount')
                             ->label('Importe total')
-                            ->afterStateHydrated(function (mixed $state, Get $get, Set $set): void {
+                            ->afterStateHydrated(function (mixed $state, Get $get, Set $set, ?Registration $record): void {
+                                if ($record) {
+                                    $set('total_amount', $record->total_amount);
+
+                                    return;
+                                }
                                 self::syncTotalAmount($get, $set);
                             })
                             ->readOnly()
@@ -104,27 +143,48 @@ class RegistrationForm
                             ->columnSpan(2),
                     ])
                     ->columnSpan(1)
-                    ->columns(7),
+                    ->columns(9),
                 Section::make('Datos de Inscripción')
                     ->schema([
                         Select::make('registration_type')
-                            ->label('Tipo de inscripción')
-                            ->options(fn (Get $get): array => self::registrationTypeOptions(self::currentEvent($get)))
+                            ->label(fn (Get $get): string => DirectSaleForm::isSale($get) ? 'Tipo de comprador' : 'Tipo de inscripción')
+                            ->options(function (Get $get, ?Registration $record): array {
+                                $options = self::registrationTypeOptions(self::currentEvent($get));
+                                if ($record?->isVentaEspecial() && $record->registration_type === RegistrationType::Acompanante) {
+                                    $options[RegistrationType::Acompanante->value] = RegistrationType::Acompanante->getLabel();
+                                }
+
+                                return $options;
+                            })
+                            ->disabled(fn (?Registration $record): bool => ($record?->isVentaEspecial() ?? false) || (float) $record?->discount_amount > 0)
                             ->required()
                             ->live()
                             ->afterStateUpdated(function (Get $get, Set $set): void {
+                                DirectSaleForm::reset($get, $set);
                                 self::syncPricing($get, $set);
                                 self::syncParticipantState($get, $set);
                             })
                             ->columnSpan(1),
                         Select::make('member_id')
                             ->label(fn (Get $get): string => self::participantLabel($get))
-                            ->options(fn (Get $get): array => self::memberOptions($get))
+                            ->options(function (Get $get, ?Registration $record): array {
+                                if ($record?->isVentaEspecial()) {
+                                    return [$record->member_id => $record->member?->full_name ?? '—'];
+                                }
+
+                                return self::memberOptions($get);
+                            })
                             ->searchable()
                             ->preload()
                             ->live()
-                            ->afterStateUpdated(function (Get $get): void {
-                                self::notifyPendingMemberForNoSocio($get);
+                            ->disabled(fn (?Registration $record): bool => ($record?->isVentaEspecial() ?? false) || (float) $record?->discount_amount > 0)
+                            ->afterStateUpdated(function (Get $get, Set $set): void {
+                                if (DirectSaleForm::isSale($get)) {
+                                    DirectSaleForm::reset($get, $set);
+                                    DirectSaleForm::syncPricing($get, $set);
+                                } else {
+                                    self::notifyPendingMemberForNoSocio($get);
+                                }
                             })
                             ->required()
                             ->createOptionAction(fn (Action $action, Get $get): Action => $action->hidden(
@@ -137,6 +197,7 @@ class RegistrationForm
                             ->columnSpan(2),
                         Select::make('sponsor_member_id')
                             ->label('Acompañante')
+                            ->disabled(fn (?Registration $record): bool => (float) $record?->discount_amount > 0)
                             ->options(fn (Get $get): array => self::sponsorOptions($get))
                             ->searchable()
                             ->preload()
@@ -151,27 +212,34 @@ class RegistrationForm
                                 ? self::nonMemberCreateForm()
                                 : null)
                             ->createOptionUsing(fn (array $data): int => self::createNonMember($data))
-                            ->visible(fn (Get $get): bool => $get('registration_type') === RegistrationType::Acompanante->value)
+                            ->visible(fn (Get $get): bool => ! DirectSaleForm::isSale($get) && self::currentType($get) === RegistrationType::Acompanante)
                             ->columnSpanFull(),
                         Select::make('status')
                             ->label('Estado')
-                            ->options(RegistrationStatus::class)
+                            ->options(fn (?Registration $record): array|string => match (true) {
+                                (($record?->isVentaEspecial() ?? false) || (float) $record?->discount_amount > 0) && $record->status === RegistrationStatus::Cancelada => [RegistrationStatus::Cancelada->value => 'Cancelada'],
+                                (($record?->isVentaEspecial() ?? false) || (float) $record?->discount_amount > 0) && $record->status === RegistrationStatus::Confirmada => [RegistrationStatus::Confirmada->value => 'Confirmada', RegistrationStatus::Cancelada->value => 'Cancelada'],
+                                default => RegistrationStatus::class,
+                            })
                             ->default(RegistrationStatus::Pendiente)
                             ->required()
                             ->columnSpan(1),
                         Select::make('payment_method')
                             ->label('Método de pago')
+                            ->disabled(fn (?Registration $record): bool => (($record?->isVentaEspecial() ?? false) || (float) $record?->discount_amount > 0) && $record->status !== RegistrationStatus::Pendiente)
                             ->options(fn (): array => Association::paymentMethodOptions())
                             ->default(fn (): ?string => Association::defaultPaymentMethod())
                             ->required()
                             ->columnSpan(1),
                         DatePicker::make('paid_at')
                             ->label('Fecha de pago')
+                            ->disabled(fn (?Registration $record): bool => (($record?->isVentaEspecial() ?? false) || (float) $record?->discount_amount > 0) && $record->status !== RegistrationStatus::Pendiente)
                             ->displayFormat('d/m/Y')
                             ->columnSpan(1),
                     ])
                     ->columnSpan(1)
                     ->columns(3),
+                DirectSaleForm::section(),
                 Textarea::make('notes')
                     ->label('Notas')
                     ->rows(3)
@@ -184,6 +252,12 @@ class RegistrationForm
 
     protected static function syncPricing(Get $get, Set $set): void
     {
+        if (DirectSaleForm::isSale($get)) {
+            DirectSaleForm::syncPricing($get, $set);
+
+            return;
+        }
+
         $eventId = $get('event_id');
         $registrationTypeValue = $get('registration_type');
 
@@ -204,6 +278,7 @@ class RegistrationForm
 
         $set('amount', $pricing['amount']);
         $set('surcharge_amount', $pricing['surcharge_amount']);
+        $set('discount_amount', $pricing['discount_amount']);
         self::syncTotalAmount($get, $set);
     }
 
@@ -216,6 +291,7 @@ class RegistrationForm
             $set('registration_number', null);
             $set('amount', null);
             $set('surcharge_amount', 0);
+            $set('discount_amount', 0);
             self::syncTotalAmount($get, $set);
 
             return;
@@ -228,6 +304,7 @@ class RegistrationForm
         if (! filled($get('registration_type'))) {
             $set('amount', (float) $event->base_price);
             $set('surcharge_amount', 0);
+            $set('discount_amount', 0);
             self::syncTotalAmount($get, $set);
         }
     }
@@ -242,7 +319,7 @@ class RegistrationForm
 
         $set(
             'total_amount',
-            number_format((float) $get('amount') + (float) $get('surcharge_amount'), 2, '.', ''),
+            number_format((float) $get('amount') + (float) $get('surcharge_amount') - (float) $get('discount_amount'), 2, '.', ''),
         );
     }
 
@@ -264,7 +341,7 @@ class RegistrationForm
         $sponsorOptions = self::sponsorOptions($get);
 
         if (! array_key_exists((string) $get('member_id'), $memberOptions)) {
-            $set('member_id', array_key_first($memberOptions));
+            $set('member_id', DirectSaleForm::isSale($get) ? null : array_key_first($memberOptions));
         }
 
         if ($type === RegistrationType::Acompanante) {
@@ -316,6 +393,10 @@ class RegistrationForm
 
     protected static function participantLabel(Get $get): string
     {
+        if (DirectSaleForm::isSale($get)) {
+            return 'Comprador';
+        }
+
         return self::currentType($get) === RegistrationType::Acompanante
             ? 'Socio patrocinador'
             : 'Participante';
@@ -510,7 +591,7 @@ class RegistrationForm
                         ->live(onBlur: true)
                         ->columnSpan(3),
                 ])
-                ->columns(7),
+                ->columns(9),
             Section::make('Comunicaciones')
                 ->schema([
                     Checkbox::make('whatsapp_opt_in')
