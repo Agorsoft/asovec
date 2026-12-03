@@ -21,7 +21,7 @@ class DirectSaleService
     }
 
     /** Pending and confirmed purchases consume allowances. Legacy sales count as one unit. */
-    public static function remaining(Event $event, ?Member $member, bool $lock = false): array
+    public static function remaining(Event $event, ?Member $member, bool $lock = false, ?Registration $exclude = null): array
     {
         if (! self::eligible($member)) {
             return ['member_quantity' => 0, 'companion_quantity' => 0];
@@ -32,6 +32,9 @@ class DirectSaleService
             ->where(function ($query) use ($member): void {
                 $query->where('member_id', $member->id)->orWhere('sponsor_member_id', $member->id);
             });
+        if ($exclude) {
+            $purchases->where('registrations.id', '!=', $exclude->getKey());
+        }
         if ($lock) {
             $purchases->lockForUpdate();
         }
@@ -70,8 +73,29 @@ class DirectSaleService
         ];
     }
 
+    public static function canEdit(?Registration $record): bool
+    {
+        return $record !== null && $record->status === RegistrationStatus::Pendiente
+            && $record->member_quantity !== null
+            && $record->unit_base_price !== null
+            && $record->unit_companion_surcharge !== null
+            && $record->unit_non_member_surcharge !== null;
+    }
+
+    public static function historicalEvent(Event $event, Registration $record): Event
+    {
+        $snapshot = clone $event;
+        return $snapshot->forceFill([
+            'base_price' => $record->unit_base_price,
+            'member_discount' => $record->unit_member_discount ?? 0,
+            'companion_discount' => $record->unit_companion_discount ?? 0,
+            'companion_surcharge' => $record->unit_companion_surcharge,
+            'non_member_surcharge' => $record->unit_non_member_surcharge,
+        ]);
+    }
+
     /** Called under the event row lock, before allocating the registration number. */
-    public static function prepare(Registration $registration, Event $event, Member $member): void
+    public static function prepare(Registration $registration, Event $event, Member $member, ?Registration $original = null): void
     {
         $type = $registration->registration_type;
         if (! in_array($type, [RegistrationType::Socio, RegistrationType::NoSocio], true)) {
@@ -79,13 +103,13 @@ class DirectSaleService
         }
         $isMember = $member->member_type === MemberType::Socio && $member->status !== MemberStatus::Baja;
         // A pending member can also buy as NoSocio, without access to reduced tariffs.
-        if (($type === RegistrationType::Socio && ! $isMember)
-            || ($type === RegistrationType::NoSocio && self::eligible($member))) {
+        if (! $original && (($type === RegistrationType::Socio && ! $isMember)
+            || ($type === RegistrationType::NoSocio && self::eligible($member)))) {
             throw ValidationException::withMessages(['member_id' => 'El comprador no corresponde al tipo seleccionado.']);
         }
 
         // Preserve compatibility with callers creating a single-unit sale without quantities.
-        if (collect(self::QUANTITIES)->every(fn (string $field): bool => $registration->getAttribute($field) === null)) {
+        if (! $original && collect(self::QUANTITIES)->every(fn (string $field): bool => $registration->getAttribute($field) === null)) {
             $registration->member_quantity = $type === RegistrationType::Socio ? 1 : 0;
             $registration->companion_quantity = 0;
             $registration->non_member_quantity = $type === RegistrationType::NoSocio ? 1 : 0;
@@ -101,11 +125,17 @@ class DirectSaleService
         if (array_sum(array_map(fn ($field) => $registration->{$field}, self::QUANTITIES)) === 0) {
             throw ValidationException::withMessages(['non_member_quantity' => 'Introduce al menos una unidad.']);
         }
-        $remaining = self::remaining($event, $member, lock: true);
+        $remaining = self::remaining($event, $member, lock: true, exclude: $original);
+        if ($type === RegistrationType::NoSocio) {
+            $remaining = array_fill_keys(array_keys($remaining), 0);
+        }
         foreach ($remaining as $field => $available) {
             if ($registration->{$field} > $available) {
                 throw ValidationException::withMessages([$field => "Solo quedan {$available} unidades disponibles para esta tarifa."]);
             }
+        }
+        if ($original) {
+            $event = self::historicalEvent($event, $original);
         }
         $prices = self::pricing($event, $registration->member_quantity, $registration->companion_quantity, $registration->non_member_quantity);
         if (min((float) $event->base_price, (float) $event->companion_surcharge, (float) $event->non_member_surcharge) < 0
@@ -114,6 +144,10 @@ class DirectSaleService
             || max($prices) > 99999999.99
             || $prices['amount'] + $prices['surcharge_amount'] - $prices['discount_amount'] > 99999999.99) {
             throw ValidationException::withMessages(['amount' => 'El importe de la venta no es válido.']);
+        }
+        if ($original) {
+            $registration->forceFill($prices);
+            return;
         }
         $registration->forceFill($prices + [
             'unit_base_price' => $event->base_price,

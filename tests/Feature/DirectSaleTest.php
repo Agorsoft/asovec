@@ -8,6 +8,7 @@ use App\Enums\RegistrationStatus;
 use App\Enums\RegistrationType;
 use App\Enums\TransactionSourceType;
 use App\Filament\Resources\Registrations\Pages\CreateRegistration;
+use App\Filament\Resources\Registrations\Pages\EditRegistration;
 use App\Filament\Resources\Registrations\Schemas\RegistrationForm;
 use App\Models\Association;
 use App\Models\Event;
@@ -104,8 +105,9 @@ test('se rechazan ventas vacias y cantidades negativas o fraccionarias', functio
     expect($this->campaign->refresh()->last_registration_sequence)->toBe(0);
 });
 
-test('una venta guardada no puede modificar cantidades ni eliminar su historial', function () {
+test('una venta confirmada no puede modificar cantidades ni eliminar su historial', function () {
     $sale = Registration::create($this->saleData);
+    $sale->confirm('Efectivo');
     expect(fn () => $sale->update(['non_member_quantity' => 4]))->toThrow(ValidationException::class);
     $sale->refresh();
     expect(fn () => $sale->delete())->toThrow(ValidationException::class);
@@ -169,7 +171,7 @@ test('la inscripcion muestra los precios iniciales y recalcula cambios sucesivos
 
     $form = Livewire::test(CreateRegistration::class)
         ->set('data.event_id', $this->campaign->id)
-        ->assertSee('Base: 20,00 € · Bonif. socio: 0,00 € · Bonif. acompañante: 0,00 € · Recargo acompañante: 1,00 € · Recargo no socio: 3,00 €')
+        ->assertSee('Base: 20,00 € || Bonif. socio: 0,00 € || Bonif. acompañante: 0,00 € || Recargo acompañante: 1,00 € || Recargo no socio: 3,00 €')
         ->set('data.registration_type', RegistrationType::Socio->value)
         ->set('data.member_id', $this->buyer->id);
 
@@ -205,4 +207,54 @@ test('el selector de no socios incluye socios pendientes y permite guardar la co
         ->assertRedirect();
 
     expect(Registration::firstOrFail()->total_amount)->toBe('46.00');
+});
+
+
+test('una venta pendiente se modifica con precios originales y libera cupos', function () {
+    $this->campaign->update(['member_discount' => 3, 'companion_discount' => 2]);
+    $sale = Registration::create($this->saleData);
+    $number = $sale->registration_number;
+    $this->campaign->update(['base_price' => 40, 'member_discount' => 8, 'companion_surcharge' => 5]);
+    $sale->update(['member_quantity' => 0, 'non_member_quantity' => 3]);
+    expect($sale->refresh()->total_amount)->toBe('88.00')
+        ->and($sale->discount_amount)->toBe('2.00')
+        ->and($sale->registration_number)->toBe($number)
+        ->and($sale->transactions()->count())->toBe(0)
+        ->and(DirectSaleService::remaining($this->campaign, $this->buyer)['member_quantity'])->toBe(1);
+    $sale->confirm('Efectivo');
+    expect($sale->transactions()->where('source_type', TransactionSourceType::InscripcionEspecial->value)->value('amount'))->toBe('88.00');
+});
+
+test('la edicion excluye su propio cupo pero respeta otras ventas', function () {
+    $sale = Registration::create($this->saleData);
+    $sale->update(['non_member_quantity' => 3]);
+    $sale->update(['member_quantity' => 0]);
+    Registration::create(array_replace($this->saleData, ['companion_quantity' => 0]));
+    expect(fn () => $sale->update(['member_quantity' => 1]))->toThrow(ValidationException::class);
+    $sale->refresh();
+    expect(fn () => $sale->update(['member_quantity' => 0, 'companion_quantity' => 0, 'non_member_quantity' => 0]))->toThrow(ValidationException::class);
+    $sale->refresh();
+    expect(fn () => $sale->update(['amount' => 1]))->toThrow(ValidationException::class);
+    $sale->refresh()->update(['status' => RegistrationStatus::Cancelada]);
+    expect(fn () => $sale->update(['non_member_quantity' => 4]))->toThrow(ValidationException::class);
+});
+
+test('una confirmacion con cantidades desactualizadas se rechaza', function () {
+    $sale = Registration::create($this->saleData);
+    $stale = Registration::findOrFail($sale->id);
+    $sale->update(['non_member_quantity' => 3]);
+    expect(fn () => $stale->confirm('Efectivo'))->toThrow(ValidationException::class);
+    expect($sale->refresh()->status)->toBe(RegistrationStatus::Pendiente);
+});
+
+test('el formulario permite editar una venta pendiente y recalcula el total', function () {
+    $this->actingAs(User::factory()->create(['is_admin' => true]));
+    Association::factory()->create(['payment_methods' => [PaymentMethod::Efectivo]]);
+    $sale = Registration::create($this->saleData);
+    $this->campaign->update(['base_price' => 30]);
+    $form = Livewire::test(EditRegistration::class, ['record' => $sale->getRouteKey()])
+        ->set('data.non_member_quantity', 3);
+    expect((float) $form->get('data.total_amount'))->toBe(110.0);
+    $form->call('save')->assertHasNoFormErrors();
+    expect($sale->refresh()->total_amount)->toBe('110.00');
 });

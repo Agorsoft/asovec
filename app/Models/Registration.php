@@ -93,7 +93,14 @@ class Registration extends Model
                     if ($current->status !== ($this->getOriginal('status') ?? RegistrationStatus::Pendiente)) {
                         throw ValidationException::withMessages(['status' => 'La venta ha cambiado. Recarga la página.']);
                     }
-                    $this->validateSaleUpdate();
+                    if ($this->isDirty([...DirectSaleService::QUANTITIES, 'status'])) {
+                        foreach (DirectSaleService::QUANTITIES as $field) {
+                            if ($current->getRawOriginal($field) != $this->getRawOriginal($field)) {
+                                throw ValidationException::withMessages([$field => 'Las cantidades han cambiado. Recarga la página.']);
+                            }
+                        }
+                    }
+                    $this->validateSaleUpdate($event, $current);
                 }
                 $this->setRelation('event', $event);
                 $this->status ??= RegistrationStatus::Pendiente;
@@ -143,10 +150,18 @@ class Registration extends Model
         });
     }
 
-    protected function validateSaleUpdate(): void
+    protected function validateSaleUpdate(?Event $event = null, ?self $current = null): void
     {
-        if ($this->isDirty(['event_id', 'member_id', 'registration_type', 'sponsor_member_id', 'registration_sequence', 'registration_number', 'amount', 'surcharge_amount', 'member_quantity', 'companion_quantity', 'non_member_quantity', 'unit_base_price', 'unit_companion_surcharge', 'unit_non_member_surcharge', 'discount_amount', 'unit_member_discount', 'unit_companion_discount'])) {
+        if ($this->isDirty(['event_id', 'member_id', 'registration_type', 'sponsor_member_id', 'registration_sequence', 'registration_number', 'amount', 'surcharge_amount', 'unit_base_price', 'unit_companion_surcharge', 'unit_non_member_surcharge', 'discount_amount', 'unit_member_discount', 'unit_companion_discount'])) {
             throw ValidationException::withMessages(['member_id' => 'Los datos económicos de una inscripción protegida no se modifican. Cancela y registra una nueva.']);
+        }
+        if ($this->isDirty(DirectSaleService::QUANTITIES)) {
+            if (! $event || ! DirectSaleService::canEdit($current)
+                || $this->status === RegistrationStatus::Cancelada || $current->hasIncomeTransactions()) {
+                throw ValidationException::withMessages(['member_quantity' => 'Solo se pueden modificar cantidades de una venta pendiente con precios registrados y sin cobros.']);
+            }
+            $member = Member::query()->findOrFail($current->member_id);
+            DirectSaleService::prepare($this, $event, $member, $current);
         }
         $original = $this->getOriginal('status');
         if ($original !== RegistrationStatus::Pendiente && $this->isDirty(['payment_method', 'paid_at'])) {
