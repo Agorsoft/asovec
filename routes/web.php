@@ -44,6 +44,8 @@ Route::get('/', function () {
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::view('dashboard', 'dashboard')->name('dashboard');
+    Route::get('asovec/copias/{name}', \App\Http\Controllers\DatabaseBackupDownloadController::class)
+        ->name('asovec.backups.download');
     Route::get('socios/{member}/consentimiento', [ConsentSheetController::class, 'show'])
         ->name('members.consent.print');
     Route::get('asociacion/{association}/mandato-sepa', AssociationSepaMandateController::class)
