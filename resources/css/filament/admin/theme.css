@@ -5,6 +5,7 @@
 /* Ensure Tailwind scans Filament views and app code for utilities used in the panel */
 @source '../../../../app/Filament/**/*';
 @source '../../../../resources/views/filament/**/*';
+@source '../../../../resources/views/livewire/**/*';
 
 @import '../../../../vendor/filament/filament/resources/css/theme.css';
 

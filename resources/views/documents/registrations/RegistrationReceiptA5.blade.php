@@ -184,7 +184,7 @@
                                     @endforeach
                                 @endif
                                 @if ((float) $registration->discount_amount > 0)
-                                    <p style="font-size: 9pt; line-height: 1.15; margin: 0;">Base: {{ number_format((float) $registration->amount, 2, ',', '.') }} € · Bonificación: −{{ number_format((float) $registration->discount_amount, 2, ',', '.') }} € · Recargo: {{ number_format((float) $registration->surcharge_amount, 2, ',', '.') }} €</p>
+                                    <p style="font-size: 9pt; line-height: 1.15; margin: 0;">Base: {{ number_format((float) $registration->amount, 2, ',', '.') }} € · Bonificación: -{{ number_format((float) $registration->discount_amount, 2, ',', '.') }} € · Recargo: {{ number_format((float) $registration->surcharge_amount, 2, ',', '.') }} €</p>
                                 @endif
                             </td>
                         </tr>
