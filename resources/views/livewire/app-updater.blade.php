@@ -2,6 +2,11 @@
 <div class="bg-white shadow-sm rounded-lg p-6 space-y-6">
     <h3 class="text-lg font-semibold text-sky-800">Actualizador de la aplicación</h3>
 
+    <div class="border rounded-lg p-4">
+        <strong>Versión del código: {{ $installedVersion ?? 'Sin identificar' }}</strong>
+        <p class="text-sm">La versión identifica el código instalado. Si hubo un fallo de migración, consulte el estado de recuperación antes de utilizar la aplicación.</p>
+    </div>
+
     <p class="text-sm text-slate-600">Admite ZIP completos y parciales. Durante la instalación el sitio puede mostrar temporalmente mantenimiento (503); no reinicie la actualización. Utilice paquetes de confianza y conserve una copia externa de archivos y base de datos.</p>
 
     <div class="space-y-2">
@@ -49,6 +54,37 @@
         </div>
         <pre id="app-updater-logs-pre" class="mt-2 bg-slate-50 border rounded-md p-4 text-xs leading-5 max-h-72 overflow-auto">@foreach($logs as $l){{ $l }}
 @endforeach</pre>
+    </div>
+
+    <div class="space-y-2">
+        <h3 class="text-lg font-semibold">Historial de actualizaciones</h3>
+        <p class="text-sm">Últimos 20 intentos registrados desde la incorporación del control de versiones. Recargue la página después de una actualización.</p>
+        @if (count($updateHistory ?? []))
+            <div class="overflow-x-auto">
+                <table class="w-full text-sm text-left">
+                    <thead><tr class="border-b"><th class="p-2">Fecha</th><th class="p-2">Anterior</th><th class="p-2">Paquete</th><th class="p-2">Resultado</th></tr></thead>
+                    <tbody>
+                        @foreach ($updateHistory as $entry)
+                            <tr class="border-b">
+                                <td class="p-2">{{ $entry['started_at'] }}</td>
+                                <td class="p-2">{{ $entry['previous_version'] ?? 'Sin identificar' }}</td>
+                                <td class="p-2">{{ $entry['package_version'] ?? 'Sin identificar' }}</td>
+                                <td class="p-2">{{ match($entry['status']) {
+                                    'completed' => 'Aplicada',
+                                    'unchanged' => 'Sin cambios',
+                                    'failed' => 'Fallida',
+                                    'recovery_required' => 'Requiere recuperación',
+                                    'running' => 'En curso o interrumpida',
+                                    default => 'Desconocido',
+                                } }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        @else
+            <p class="text-sm">Todavía no hay intentos registrados con el nuevo sistema.</p>
+        @endif
     </div>
 
     <script>

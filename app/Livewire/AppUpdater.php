@@ -3,6 +3,8 @@
 namespace App\Livewire;
 
 use App\Jobs\RunAppUpdate;
+use App\Services\AppVersion;
+use App\Services\UpdateHistory;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -39,7 +41,16 @@ class AppUpdater extends Component
 
     public function render()
     {
-        return view('livewire.app-updater');
+        try {
+            $version = AppVersion::installed();
+        } catch (\Throwable) {
+            $version = null;
+        }
+
+        return view('livewire.app-updater', [
+            'installedVersion' => $version,
+            'updateHistory' => (new UpdateHistory(storage_path('app/updates/history')))->recent(),
+        ]);
     }
 
     public function mount(): void

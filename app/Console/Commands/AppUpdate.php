@@ -2,7 +2,9 @@
 
 namespace App\Console\Commands;
 
+use App\Services\AppVersion;
 use App\Services\DatabaseBackupBinary;
+use App\Services\UpdateHistory;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
@@ -63,6 +65,8 @@ class AppUpdate extends Command
         $maintenance = false;
         $migrationStarted = false;
         $rollbackOk = true;
+        $history = new UpdateHistory($root.'/history');
+        $entry = null;
         try {
             if (is_file($this->run.'/journal.json') || is_file($this->run.'/started')) {
                 $this->error('Este identificador ya se ha utilizado.');
@@ -71,7 +75,17 @@ class AppUpdate extends Command
             if (file_put_contents($this->run.'/started', date(DATE_ATOM)) === false) {
                 throw new \RuntimeException('No se pudo registrar el inicio.');
             }
+            $entry = [
+                'run_id' => $runId,
+                'started_at' => date(DATE_ATOM),
+                'previous_version' => null,
+                'package_version' => null,
+                'status' => 'running',
+            ];
+            $entry['previous_version'] = AppVersion::installed();
+            $history->save($entry);
             $log('Inicio de actualización: '.$runId);
+            $log('Versión del código actual: '.($entry['previous_version'] ?? 'sin identificar'));
             if (config('app.maintenance.driver', 'file') !== 'file') {
                 throw new \RuntimeException('El actualizador integrado requiere APP_MAINTENANCE_DRIVER=file en un servidor único.');
             }
@@ -96,6 +110,14 @@ class AppUpdate extends Command
             $this->extractZip($archive, $tmp);
             $source = $this->sourceDirectory($tmp);
             $files = $this->packageFiles($source);
+            $entry['package_version'] = isset($files[AppVersion::MANIFEST])
+                ? AppVersion::read($files[AppVersion::MANIFEST]) : null;
+            $history->save($entry);
+            $log('Versión del paquete: '.($entry['package_version'] ?? 'sin identificar (paquete anterior o parcial)'));
+            if ($entry['previous_version'] !== null && $entry['package_version'] !== null
+                && version_compare($entry['package_version'], $entry['previous_version'], '<')) {
+                throw new \RuntimeException('El paquete contiene una versión anterior. La recuperación de versiones requiere un procedimiento coordinado de código y base de datos.');
+            }
             $full = isset($files['artisan'], $files['composer.json'], $files['bootstrap/app.php'], $files['public/index.php']);
             $log(($full ? 'Paquete completo' : 'Paquete parcial').' — copia incremental de '.count($files).' archivos; no se eliminan archivos ausentes.');
             if (is_dir($source.'/vendor')) {
@@ -126,6 +148,7 @@ class AppUpdate extends Command
             if (! $files && ! $needComposer && ! $this->hasPendingMigrations()) {
                 $this->removeTree($tmp);
                 file_put_contents($this->run.'/success', date(DATE_ATOM));
+                $entry['status'] = 'unchanged';
                 $log('La aplicación ya está actualizada. No hay migraciones pendientes.');
                 return self::SUCCESS;
             }
@@ -192,6 +215,7 @@ class AppUpdate extends Command
                 file_put_contents($root.'/last-success.json', json_encode([
                     'run_id' => $runId, 'date' => date(DATE_ATOM), 'sha256' => hash_file('sha256', $archive),
                     'type' => $full ? 'full' : 'partial', 'files' => count($files),
+                    'previous_version' => $entry['previous_version'], 'package_version' => $entry['package_version'],
                 ], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));
                 $this->removeTree($tmp);
                 $this->rotateSuccessfulRuns($root, max(1, (int) $this->option('keep-backups')));
@@ -199,6 +223,7 @@ class AppUpdate extends Command
                 $log('AVISO: limpieza de temporales: '.$e->getMessage());
             }
             file_put_contents($this->run.'/success', date(DATE_ATOM));
+            $entry['status'] = 'completed';
             $log('Actualización aplicada con éxito.');
 
             return self::SUCCESS;
@@ -223,8 +248,19 @@ class AppUpdate extends Command
                 $log($rollbackOk ? 'Rollback de archivos completado.' : 'Se requiere recuperación manual desde '.$this->run);
             }
             file_put_contents($this->run.'/failed', date(DATE_ATOM));
+            if ($entry !== null) {
+                $entry['status'] = ($migrationStarted || ! $rollbackOk) ? 'recovery_required' : 'failed';
+            }
             return self::FAILURE;
         } finally {
+            if ($entry !== null) {
+                try {
+                    $entry['finished_at'] = date(DATE_ATOM);
+                    $history->save($entry);
+                } catch (\Throwable $historyError) {
+                    $log('AVISO: no se pudo finalizar el historial: '.$historyError->getMessage());
+                }
+            }
             flock($lock, LOCK_UN);
             fclose($lock);
         }
