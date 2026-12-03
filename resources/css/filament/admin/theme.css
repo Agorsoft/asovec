@@ -47,6 +47,9 @@
 .fi-sidebar-nav {
     @apply bg-gray-200 border-r border-gray-300;
 }
+.dark .fi-sidebar-nav {
+    @apply bg-gray-900 border-r border-gray-300;
+}
 
 /* Hide inline validation text under fields; keep red border/invalid state styling */
 [data-field-wrapper] [data-validation-error],
