@@ -83,6 +83,6 @@ class RegistrationResource extends Resource
 
     public static function canDelete(Model $record): bool
     {
-        return User::current()?->is_admin ?? false;
+        return (User::current()?->is_admin ?? false) && ! $record->isVentaEspecial();
     }
 }

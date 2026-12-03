@@ -14,6 +14,11 @@ class RunAppUpdate implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
+    // A failed migration must never be retried automatically by a queue worker.
+    public int $tries = 1;
+
+    public int $timeout = 3600;
+
     public string $source;
 
     public string $runId;
@@ -47,8 +52,7 @@ class RunAppUpdate implements ShouldQueue
                 $params['--checksum'] = $this->checksum;
             }
 
-            // Llamada directa vía Artisan::call (sin proc_open/subprocess)
-            // Esto hace compatible el updater con hosting compartido donde proc_open puede estar deshabilitado.
+            // El comando coordina la actualización y utiliza PHP CLI para los pasos críticos.
             $exitCode = Artisan::call('app:update', $params);
 
             $output = trim(Artisan::output());

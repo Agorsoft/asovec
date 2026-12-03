@@ -4,7 +4,9 @@ namespace App\Livewire;
 
 use App\Jobs\RunAppUpdate;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Livewire\WithFileUploads;
 
@@ -17,18 +19,22 @@ class AppUpdater extends Component
     /** @var \Livewire\Features\SupportFileUploads\TemporaryUploadedFile|null */
     public $package = null;
 
+    #[Locked]
     public string $status = 'idle';
 
+    #[Locked]
     public array $logs = [];
 
+    #[Locked]
     public ?string $runId = null;
 
     public ?string $checksum = null;
 
-    // 256 MB: suficiente para un ZIP con vendor/ incluido
+    // Límite del paquete ZIP (256 MiB).
     protected $rules = [
-        'package' => 'file|max:262144',
-        'url' => 'nullable|url',
+        'package' => 'file|mimes:zip|max:262144',
+        'url' => 'nullable|url:https',
+        'checksum' => ['nullable', 'regex:/\A[0-9a-f]{64}\z/i'],
     ];
 
     public function render()
@@ -41,6 +47,11 @@ class AppUpdater extends Component
         abort_unless(Auth::user()?->is_admin ?? false, 403);
     }
 
+    public function hydrate(): void
+    {
+        abort_unless(Auth::user()?->is_admin ?? false, 403);
+    }
+
     public function updatedPackage(): void
     {
         $this->validateOnly('package');
@@ -48,6 +59,8 @@ class AppUpdater extends Component
 
     public function startFromUpload(): void
     {
+        abort_unless(Auth::user()?->is_admin ?? false, 403);
+        if ($this->status === 'running') return;
         if ($this->package === null) {
             $this->addLog('Error: no se ha seleccionado ningún archivo.');
             $this->status = 'failed';
@@ -55,39 +68,16 @@ class AppUpdater extends Component
             return;
         }
 
-        $this->validate(['package' => 'required|file|max:262144']);
+        $this->validate(['package' => 'required|file|mimes:zip|max:262144', 'checksum' => $this->rules['checksum']]);
 
-        $uploadsDir = storage_path('app/updates/uploads');
-        if (! is_dir($uploadsDir)) {
-            mkdir($uploadsDir, 0755, true);
-        }
-
-        $originalName = $this->package->getClientOriginalName();
-        $filename = Str::random(12).'_'.$originalName;
-        $relativePath = 'updates/uploads/'.$filename;
-
-        // Intentar storeAs en disco local
-        $this->package->storeAs('updates/uploads', $filename, 'local');
-        $fullPath = storage_path('app/'.$relativePath);
-
-        // Fallback: move/copy desde tmp si storeAs falló
-        if (! file_exists($fullPath)) {
-            $tmpPath = method_exists($this->package, 'getRealPath') ? $this->package->getRealPath() : null;
-
-            if ($tmpPath && file_exists($tmpPath)) {
-                if (! @copy($tmpPath, $fullPath)) {
-                    $this->addLog("Error: no se pudo copiar el archivo subido a {$fullPath}.");
-                    $this->status = 'failed';
-
-                    return;
-                }
-                @unlink($tmpPath);
-            } else {
-                $this->addLog('Error: el archivo temporal no existe o ya fue eliminado.');
-                $this->status = 'failed';
-
-                return;
-            }
+        $originalName = basename($this->package->getClientOriginalName());
+        $filename = Str::random(24).'.zip';
+        $relativePath = $this->package->storeAs('updates/uploads', $filename, 'local');
+        $fullPath = $relativePath ? Storage::disk('local')->path($relativePath) : null;
+        if (! $fullPath || ! is_file($fullPath)) {
+            $this->addLog('Error: no se pudo guardar el ZIP en el disco local privado.');
+            $this->status = 'failed';
+            return;
         }
 
         $this->runId = date('YmdHis').'_'.bin2hex(random_bytes(4));
@@ -108,7 +98,9 @@ class AppUpdater extends Component
 
     public function startFromUrl(): void
     {
-        $this->validate(['url' => 'required|url']);
+        abort_unless(Auth::user()?->is_admin ?? false, 403);
+        if ($this->status === 'running') return;
+        $this->validate(['url' => 'required|url:https', 'checksum' => $this->rules['checksum']]);
         $this->runId = date('YmdHis').'_'.bin2hex(random_bytes(4));
         $this->status = 'running';
         $this->addLog("Actualización solicitada desde URL: {$this->url}. runId: {$this->runId}");
@@ -138,7 +130,9 @@ class AppUpdater extends Component
             return;
         }
 
-        $logPath = storage_path('app/updates/runs/run_'.$this->runId.'/log.txt');
+        if (! preg_match('/\A[a-zA-Z0-9_-]{1,80}\z/', $this->runId)) return;
+        $run = storage_path('app/updates/runs/run_'.$this->runId);
+        $logPath = $run.'/log.txt';
         if (! file_exists($logPath)) {
             return;
         }
@@ -151,7 +145,13 @@ class AppUpdater extends Component
         $this->logs = explode("\n", trim($content));
         $lc = strtolower($content);
 
-        if (str_contains($lc, 'actualización aplicada con éxito')) {
+        if (is_file($run.'/success')) {
+            $this->status = 'completed';
+        } elseif (is_file($run.'/failed')) {
+            $this->status = 'failed';
+        } elseif (is_file($run.'/started')) {
+            $this->status = 'running';
+        } elseif (str_contains($lc, 'actualización aplicada con éxito')) {
             $this->status = 'completed';
         } elseif (
             str_contains($lc, 'error durante la actualización') ||

@@ -19,11 +19,11 @@ class RegistrationInfolist
                     ->schema([
                         TextEntry::make('event.name')
                             ->label('Evento')
-                            ->columnSpan(4),
+                            ->columnSpan(5),
                         TextEntry::make('registration_number')
                             ->label('Nº inscripción')
                             ->placeholder('—')
-                            ->columnSpan(3),
+                            ->columnSpan(4),
                         TextEntry::make('registration_sequence')
                             ->label('Secuencia')
                             ->placeholder('—')
@@ -36,6 +36,10 @@ class RegistrationInfolist
                             ->label('Recargo')
                             ->money('EUR')
                             ->columnSpan(2),
+                        TextEntry::make('discount_amount')
+                            ->label('Bonificación')
+                            ->money('EUR')
+                            ->columnSpan(2),
                         TextEntry::make('total_amount')
                             ->label('Importe total')
                             ->state(fn (Registration $record): string => $record->total_amount)
@@ -43,7 +47,7 @@ class RegistrationInfolist
                             ->columnSpan(2),
                     ])
                     ->columnSpan(1)
-                    ->columns(7),
+                    ->columns(9),
                 Section::make('Datos de Inscripción')
                     ->schema([
                         TextEntry::make('registration_type')
@@ -77,6 +81,13 @@ class RegistrationInfolist
                     ])
                     ->columnSpan(1)
                     ->columns(3),
+                Section::make('Unidades de compra')
+                    ->visible(fn (Registration $record): bool => $record->isVentaEspecial())
+                    ->schema([
+                        TextEntry::make('sale_member_units')->label('Socio')->state(fn (Registration $record): int => $record->saleQuantities()['member_quantity'] ?? 0),
+                        TextEntry::make('sale_companion_units')->label('Acompañante')->state(fn (Registration $record): int => $record->saleQuantities()['companion_quantity'] ?? 0),
+                        TextEntry::make('sale_non_member_units')->label('No socio')->state(fn (Registration $record): int => $record->saleQuantities()['non_member_quantity'] ?? 0),
+                    ])->columns(3)->columnSpanFull(),
                 TextEntry::make('notes')
                     ->label('Notas')
                     ->placeholder('—')

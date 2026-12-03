@@ -2,10 +2,12 @@
 <div class="bg-white shadow-sm rounded-lg p-6 space-y-6">
     <h3 class="text-lg font-semibold text-sky-800">Actualizador de la aplicación</h3>
 
+    <p class="text-sm text-slate-600">Admite ZIP completos y parciales. Durante la instalación el sitio puede mostrar temporalmente mantenimiento (503); no reinicie la actualización. Utilice paquetes de confianza y conserve una copia externa de archivos y base de datos.</p>
+
     <div class="space-y-2">
         <label class="block text-sm font-medium text-slate-700">Actualizar desde URL pública</label>
         <div class="flex gap-3">
-            <input type="text" wire:model.lazy="url" placeholder="https://mi-servidor/updates/app-20260530.tar.gz" class="border rounded-md px-3 py-2 w-2/3 focus:outline-none focus:ring-2 focus:ring-sky-300" />
+            <input type="text" wire:model.lazy="url" placeholder="https://mi-servidor/updates/app-20260530.zip" class="border rounded-md px-3 py-2 w-2/3 focus:outline-none focus:ring-2 focus:ring-sky-300" />
             <input type="text" wire:model.lazy="checksum" placeholder="Checksum SHA256 (opcional)" class="border rounded-md px-3 py-2 w-1/3 focus:outline-none focus:ring-2 focus:ring-sky-300" />
             <button wire:click="startFromUrl" wire:loading.attr="disabled" wire:target="startFromUrl,startFromUpload" class="ml-2 inline-flex items-center gap-2 bg-sky-600 hover:bg-sky-700 text-white rounded-md px-4 py-2 text-sm">
                 <svg wire:loading wire:target="startFromUrl" class="animate-spin h-4 w-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4l3-3-3-3v4a12 12 0 00-12 12h4z"></path></svg>
@@ -15,9 +17,9 @@
     </div>
 
     <div class="space-y-2">
-        <label class="block text-sm font-medium text-slate-700">O suba un paquete (.zip/.tar.gz)</label>
+        <label class="block text-sm font-medium text-slate-700">O suba un paquete (.zip)</label>
         <div class="flex items-center gap-3">
-            <input type="file" wire:model="package" class="border rounded-md px-3 py-2 text-sm" />
+            <input type="file" accept=".zip,application/zip" wire:model="package" class="border rounded-md px-3 py-2 text-sm" />
             <button wire:click="startFromUpload" wire:loading.attr="disabled" wire:target="startFromUpload,startFromUrl" class="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md px-4 py-2 text-sm">
                 <svg wire:loading wire:target="startFromUpload" class="animate-spin h-4 w-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4l3-3-3-3v4a12 12 0 00-12 12h4z"></path></svg>
                 <span>Subir y actualizar</span>

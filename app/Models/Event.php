@@ -29,7 +29,11 @@ class Event extends Model
         'end_date',
         'registration_deadline',
         'max_companions_per_member',
+        'max_member_units',
+        'max_companion_units',
         'base_price',
+        'member_discount',
+        'companion_discount',
         'companion_surcharge',
         'non_member_surcharge',
         'is_active',
@@ -47,7 +51,11 @@ class Event extends Model
             'end_date' => 'datetime',
             'registration_deadline' => 'date',
             'max_companions_per_member' => 'integer',
+            'max_member_units' => 'integer',
+            'max_companion_units' => 'integer',
             'base_price' => 'decimal:2',
+            'member_discount' => 'decimal:2',
+            'companion_discount' => 'decimal:2',
             'companion_surcharge' => 'decimal:2',
             'non_member_surcharge' => 'decimal:2',
             'is_active' => 'boolean',
@@ -57,12 +65,27 @@ class Event extends Model
 
     protected static function booted(): void
     {
+        static::saving(function (self $event): void {
+            foreach (['member_discount', 'companion_discount'] as $field) {
+                $discount = (float) ($event->{$field} ?? 0);
+                if ($discount < 0 || $discount > (float) $event->base_price) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([$field => 'La bonificación debe estar entre cero y el precio base.']);
+                }
+            }
+        });
+
         static::creating(function (self $event): void {
             if (! filled($event->event_code)) {
                 $event->event_code = self::generateEventCode($event);
             }
 
             $event->event_code = Str::upper((string) $event->event_code);
+        });
+
+        static::updating(function (self $event): void {
+            if ($event->isDirty('event_type') && $event->registrations()->exists()) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['event_type' => 'No se puede cambiar el tipo de un evento con inscripciones.']);
+            }
         });
 
         static::updated(function (self $event): void {
@@ -132,7 +155,7 @@ class Event extends Model
     }
 
     /**
-     * @return array{amount: float, surcharge_amount: float}
+     * @return array{amount: float, surcharge_amount: float, discount_amount: float}
      */
     public function priceFor(RegistrationType $registrationType): array
     {
@@ -140,14 +163,17 @@ class Event extends Model
             RegistrationType::Socio => [
                 'amount' => (float) $this->base_price,
                 'surcharge_amount' => 0.0,
+                'discount_amount' => (float) $this->member_discount,
             ],
             RegistrationType::Acompanante => [
                 'amount' => (float) $this->base_price,
                 'surcharge_amount' => (float) $this->companion_surcharge,
+                'discount_amount' => (float) $this->companion_discount,
             ],
             RegistrationType::NoSocio => [
                 'amount' => (float) $this->base_price,
                 'surcharge_amount' => (float) $this->non_member_surcharge,
+                'discount_amount' => 0.0,
             ],
         };
     }

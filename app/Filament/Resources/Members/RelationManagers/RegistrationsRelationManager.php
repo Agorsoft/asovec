@@ -73,6 +73,9 @@ class RegistrationsRelationManager extends RelationManager
                             ->label('Recargo')
                             ->money('EUR')
                             ->columnSpan(1),
+                        TextEntry::make('discount_amount')
+                            ->label('Bonificación')
+                            ->money('EUR'),
                         TextEntry::make('total_amount')
                             ->label('Importe total')
                             ->state(fn (Registration $record): string => $record->total_amount)
@@ -109,6 +112,8 @@ class RegistrationsRelationManager extends RelationManager
                 TextColumn::make('surcharge_amount')
                     ->label('Recargo')
                     ->money('EUR'),
+                TextColumn::make('discount_amount')->label('Bonificación')->money('EUR'),
+                TextColumn::make('total_amount')->label('Total')->money('EUR'),
                 TextColumn::make('paid_at')
                     ->label('Pagada')
                     ->date('d/m/Y')

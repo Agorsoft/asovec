@@ -2,598 +2,795 @@
 
 namespace App\Console\Commands;
 
+use App\Services\DatabaseBackupBinary;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Symfony\Component\Process\Process;
 
-#[Signature('app:update {source : URL o ruta local al .tar.gz o .zip} {--keep-backups=3} {--no-migrate} {--no-composer} {--checksum=} {--run-id=}')]
-#[Description('Descarga y aplica una actualización desde un tar.gz/zip en el servidor')]
+#[Signature('app:update {source : URL HTTPS o ruta local a un ZIP} {--keep-backups=3} {--no-migrate} {--no-composer} {--checksum=} {--run-id=}')]
+#[Description('Aplica una actualización ZIP completa o parcial sin eliminar archivos ajenos al paquete')]
 class AppUpdate extends Command
 {
-    /** Indica si rsync está disponible en el servidor. */
-    private bool $rsyncAvailable = false;
-
-    /** Indica si proc_open está disponible (para subprocesos de shell). */
-    private bool $procOpenAvailable = false;
-
-    /** Closure para escribir líneas al log del proceso de actualización. */
-    private ?\Closure $lineToLog = null;
+    private array $environment = [];
+    private array $journal = [];
+    private array $createdDirectories = [];
+    private string $php;
+    private ?string $composer = null;
+    private string $base;
+    private string $run;
+    private bool $vendorBackedUp = false;
+    private bool $vendorInstalling = false;
+    private ?array $generatedBefore = null;
+    private array $originalModes = [];
 
     public function handle(): int
     {
-        $source = $this->argument('source');
-        $keepBackups = (int) $this->option('keep-backups');
-        $noMigrate = (bool) $this->option('no-migrate');
-        $noComposer = (bool) $this->option('no-composer');
-        $checksum = $this->option('checksum') ?: null;
+        $this->base = base_path();
+        $root = storage_path('app/updates');
         $runId = $this->option('run-id') ?: date('YmdHis').'_'.bin2hex(random_bytes(4));
+        if (! preg_match('/\A[a-zA-Z0-9_-]{1,80}\z/', $runId)) {
+            $this->error('Identificador de actualización inválido.');
 
-        $this->rsyncAvailable = $this->commandExists('rsync');
-        $this->procOpenAvailable = function_exists('proc_open');
-
-        $basePath = base_path();
-        $updatesPath = storage_path('app/updates');
-        if (! is_dir($updatesPath)) {
-            mkdir($updatesPath, 0755, true);
+            return self::FAILURE;
         }
-
-        $tmpDir = $updatesPath."/runs/run_{$runId}/tmp";
-        $backupDir = $updatesPath."/runs/run_{$runId}/backups";
-        $logFile = $updatesPath."/runs/run_{$runId}/log.txt";
-        if (! is_dir($tmpDir)) {
-            mkdir($tmpDir, 0755, true);
+        $this->run = $root.'/runs/run_'.$runId;
+        $this->mkdir($this->run, 0700);
+        if (is_file($this->run.'/started') || is_file($this->run.'/success') || is_file($this->run.'/failed')) {
+            $this->error('Este identificador ya se ha utilizado.');
+            return self::FAILURE;
         }
-        $backupParent = dirname($backupDir);
-        if (! is_dir($backupParent)) {
-            mkdir($backupParent, 0755, true);
-        }
-
-        // init log
-        file_put_contents($logFile, "Inicio de actualización: {$runId}\n");
-
-        $this->lineToLog = function ($line) use ($logFile) {
-            file_put_contents($logFile, $line.PHP_EOL, FILE_APPEND | LOCK_EX);
+        $log = function (string $message): void {
+            // A full disk must not prevent the error handler from attempting recovery.
+            try {
+                @file_put_contents($this->run.'/log.txt', $message.PHP_EOL, FILE_APPEND | LOCK_EX);
+            } catch (\Throwable) {
+                // Console output remains available.
+            }
+            $this->line($message);
         };
-
-        $log = fn ($m) => ($this->lineToLog)($m);
-        $log('proc_open: '.($this->procOpenAvailable ? 'disponible' : 'no disponible'));
-        $log('rsync: '.($this->rsyncAvailable ? 'disponible' : 'no disponible, se usará copia PHP'));
-
-        try {
-            $this->info('Preparando actualización...');
-            $log('Preparando actualización...');
-
-            // 1) Obtener archivo (si es URL, descargar)
-            $archivePath = $this->downloadSource($source, $updatesPath, $checksum);
-
-            // 2) Extraer (soporte para .zip y .tar.gz)
-            $this->info("Extrayendo {$archivePath} a {$tmpDir}...");
-            $log("Extrayendo {$archivePath} a {$tmpDir}...");
-            $this->extractArchive($archivePath, $tmpDir, $log);
-
-            // Detectar directorio raíz real (GitHub añade subdirectorio reponame-branch/)
-            $srcDir = $this->detectSourceDir($tmpDir, $log);
-
-            // Detectar si el ZIP ya incluye vendor/ (release precompilado)
-            $vendorInZip = is_dir($srcDir.'/vendor');
-            if ($vendorInZip) {
-                $log('vendor/ detectado en el paquete — se omitirá composer install.');
-            }
-
-            // 3) Sincronizar archivos (rsync si disponible, PHP recursivo si no)
-            $this->info('Sincronizando archivos (excluyendo .env, storage, node_modules)...');
-            $log('Sincronizando archivos...');
-
-            $excludes = ['.env', 'storage', 'node_modules'];
-            if (! $vendorInZip) {
-                $excludes[] = 'vendor';
-            }
-
-            $this->syncFiles($srcDir, $basePath, $excludes, $backupDir, $log);
-
-            // 4) composer (solo si vendor/ no viene en el ZIP)
-            if (! $noComposer && ! $vendorInZip) {
-                $this->info('Ejecutando composer install...');
-                $log('Ejecutando composer install...');
-                if ($this->procOpenAvailable && $this->commandExists('composer')) {
-                    $this->runShell('composer install --no-dev --optimize-autoloader --no-interaction', $basePath, $log);
-                } else {
-                    $log('AVISO: composer no disponible o proc_open deshabilitado. Omitiendo composer install. Asegúrese de que vendor/ está incluido en el ZIP o ejecute composer manualmente vía SSH.');
-                }
-            }
-
-            // 5) migrate
-            if (! $noMigrate) {
-                $this->info('Realizando dump de base de datos antes de migrar...');
-                $log('Realizando dump de base de datos antes de migrar...');
-                $this->dumpDatabaseIfPossible($updatesPath."/runs/run_{$runId}/db_dump.sql", $log);
-
-                $this->info('Ejecutando migraciones...');
-                $log('Ejecutando migraciones...');
-                // No se usa artisan down/up: causaría 503 en el polling de Livewire.
-                // --force es suficiente para entornos de producción.
-                $this->callArtisan('migrate', ['--force' => true], $log);
-            }
-
-            // 6) Limpiar y regenerar caches (no crítico: un fallo aquí no revierte la actualización)
-            $this->info('Limpiando y regenerando caches...');
-            $log('Limpiando y regenerando caches...');
-            try {
-                $this->callArtisan('optimize:clear', [], $log);
-            } catch (\Throwable $eClear) {
-                $log('AVISO: optimize:clear falló (no crítico): '.$eClear->getMessage());
-            }
-            try {
-                $this->callArtisan('optimize', [], $log);
-            } catch (\Throwable $eOpt) {
-                $log('AVISO: optimize falló (no crítico): '.$eOpt->getMessage());
-            }
-
-            // 7) limpieza de temporales y rotación de backups
-            $this->rrmdir($tmpDir);
-            $this->rotateBackups($backupDir, $keepBackups);
-
-            $this->info('Actualización aplicada con éxito.');
-            $log('Actualización aplicada con éxito.');
-
-            return self::SUCCESS;
-
-        } catch (\Throwable $e) {
-            $this->error('Error durante la actualización: '.$e->getMessage());
-            $log('Error durante la actualización: '.$e->getMessage());
-            $this->error('Intentando rollback automático desde backup...');
-            $log('Intentando rollback automático desde backup...');
-
-            if (is_dir($backupDir)) {
-                try {
-                    $this->phpRestoreBackup($backupDir, $basePath, $log);
-                    $this->info('Rollback de archivos completado.');
-                    $log('Rollback de archivos completado.');
-                } catch (\Throwable $e2) {
-                    $this->error('Rollback de archivos falló: '.$e2->getMessage());
-                    $log('Rollback de archivos falló: '.$e2->getMessage());
-                }
-            }
-
-            // Restaurar BD si existe dump
-            $dbDump = $updatesPath."/runs/run_{$runId}/db_dump.sql";
-            if (file_exists($dbDump)) {
-                try {
-                    $this->restoreDatabaseIfPossible($dbDump, $log);
-                    $this->info('Rollback de base de datos completado (si aplicable).');
-                    $log('Rollback de base de datos completado (si aplicable).');
-                } catch (\Throwable $e3) {
-                    $this->error('Rollback de base de datos falló: '.$e3->getMessage());
-                    $log('Rollback de base de datos falló: '.$e3->getMessage());
-                }
+        $lock = fopen($root.'/update.lock', 'c');
+        if (! $lock || ! flock($lock, LOCK_EX | LOCK_NB)) {
+            $log('Error durante la actualización: ya hay otra actualización en curso.');
+            file_put_contents($this->run.'/failed', date(DATE_ATOM));
+            if ($lock) {
+                fclose($lock);
             }
 
             return self::FAILURE;
         }
-    }
-
-    /**
-     * Extrae un archivo .zip o .tar.gz al directorio destino.
-     * Usa ZipArchive (PHP nativo) para .zip, y tar para .tar.gz si está disponible.
-     */
-    protected function extractArchive(string $archivePath, string $destDir, callable $log): void
-    {
-        $lower = strtolower($archivePath);
-
-        if (str_ends_with($lower, '.zip')) {
-            if (! class_exists(\ZipArchive::class)) {
-                throw new \RuntimeException('La extensión ZipArchive de PHP no está disponible en este servidor.');
-            }
-            $zip = new \ZipArchive;
-            $result = $zip->open($archivePath);
-            if ($result !== true) {
-                throw new \RuntimeException("No se pudo abrir el ZIP (código {$result}): {$archivePath}");
-            }
-            $zip->extractTo($destDir);
-            $zip->close();
-            $log('ZIP extraído correctamente.');
-
-            return;
-        }
-
-        // .tar.gz — intentar con tar (shell), luego PharData como fallback
-        if ($this->procOpenAvailable && $this->commandExists('tar')) {
-            $this->runShell('tar -xzf '.escapeshellarg($archivePath).' -C '.escapeshellarg($destDir), null, $log);
-
-            return;
-        }
-
-        // Fallback: PharData (PHP nativo, sin proc_open)
-        $log('tar no disponible o proc_open deshabilitado, usando PharData...');
+        $maintenance = false;
+        $migrationStarted = false;
+        $rollbackOk = true;
         try {
-            $phar = new \PharData($archivePath);
-            $phar->decompress(); // .tar.gz → .tar
-            $tarPath = str_replace('.gz', '', $archivePath);
-            $tar = new \PharData($tarPath);
-            $tar->extractTo($destDir);
-            @unlink($tarPath);
-            $log('Archivo tar.gz extraído con PharData.');
+            if (is_file($this->run.'/journal.json') || is_file($this->run.'/started')) {
+                $this->error('Este identificador ya se ha utilizado.');
+                return self::FAILURE;
+            }
+            if (file_put_contents($this->run.'/started', date(DATE_ATOM)) === false) {
+                throw new \RuntimeException('No se pudo registrar el inicio.');
+            }
+            $log('Inicio de actualización: '.$runId);
+            if (config('app.maintenance.driver', 'file') !== 'file') {
+                throw new \RuntimeException('El actualizador integrado requiere APP_MAINTENANCE_DRIVER=file en un servidor único.');
+            }
+            if (app()->isDownForMaintenance()) {
+                throw new \RuntimeException('La aplicación ya está en mantenimiento. Revise la actualización anterior.');
+            }
+            if (! function_exists('proc_open')) {
+                throw new \RuntimeException('proc_open no está disponible. Actualice manualmente mediante SSH o contacte con su proveedor.');
+            }
+            $this->prepareEnvironment($root);
+            $this->php = $this->findPhp();
+            $this->configurePhpEnvironment();
+            $log('PHP CLI: '.$this->php);
+            $this->runProcess([$this->php, '-r', 'echo PHP_VERSION, PHP_EOL;'], $log);
+            $archive = $this->obtainArchive((string) $this->argument('source'));
+            $checksum = $this->option('checksum');
+            if ($checksum && (! preg_match('/\A[0-9a-f]{64}\z/i', $checksum) || ! hash_equals(strtolower($checksum), hash_file('sha256', $archive)))) {
+                throw new \RuntimeException('Checksum SHA256 incorrecto.');
+            }
+            $tmp = $this->run.'/tmp';
+            $this->mkdir($tmp, 0700);
+            $this->extractZip($archive, $tmp);
+            $source = $this->sourceDirectory($tmp);
+            $files = $this->packageFiles($source);
+            $full = isset($files['artisan'], $files['composer.json'], $files['bootstrap/app.php'], $files['public/index.php']);
+            $log(($full ? 'Paquete completo' : 'Paquete parcial').' — copia incremental de '.count($files).' archivos; no se eliminan archivos ausentes.');
+            if (is_dir($source.'/vendor')) {
+                $log('vendor del ZIP no se utiliza: las dependencias se verifican o instalan para este servidor.');
+            }
+            $files = $this->changedFiles($files);
+            $log('Archivos nuevos o modificados: '.count($files).'.');
+            $this->preflightFiles($files);
+            $dependencyChanges = $this->dependencyChanges($files);
+            $needComposer = $dependencyChanges || ! $this->vendorMatchesLock() || ! $this->autoloadIsUsable();
+            if ($needComposer && $this->option('no-composer')) {
+                throw new \RuntimeException('Las dependencias deben instalarse o repararse; --no-composer no es seguro.');
+            }
+            if ($needComposer) {
+                $this->verifyComposerScriptPhp();
+                $this->composer = $this->findComposer();
+                $log('Composer: '.$this->composer);
+                $check = $this->run.'/dependency-check';
+                $this->mkdir($check, 0700);
+                foreach (['composer.json', 'composer.lock'] as $name) {
+                    $this->copyFile($files[$name] ?? $this->base.'/'.$name, $check.'/'.$name);
+                }
+                $this->runProcess([$this->php, $this->composer, 'validate', '--no-check-publish', '--no-interaction'], $log, $check);
+                $this->runProcess([$this->php, $this->composer, 'check-platform-reqs', '--lock', '--no-dev', '--no-interaction'], $log, $check);
+            } else {
+                $log('Dependencias sin cambios y versiones instaladas coincidentes con composer.lock; se omite composer install.');
+            }
+            if (! $files && ! $needComposer && ! $this->hasPendingMigrations()) {
+                $this->removeTree($tmp);
+                file_put_contents($this->run.'/success', date(DATE_ATOM));
+                $log('La aplicación ya está actualizada. No hay migraciones pendientes.');
+                return self::SUCCESS;
+            }
+            $dumpBinary = null;
+            if (! $this->option('no-migrate')) {
+                $dumpBinary = $this->backupBinary();
+                if ($dumpBinary !== null) {
+                    $log('Herramienta de respaldo: '.$dumpBinary);
+                    $this->runProcess([$dumpBinary, '--version'], $log);
+                }
+            }
+            // Use the current application to enter maintenance, and a fresh CLI to run new code.
+            $maintenance = true;
+            $this->runArtisan(['down'], $log);
+            $databaseFingerprint = null;
+            if (! $this->option('no-migrate')) {
+                $databaseFingerprint = $this->databaseFingerprint();
+                $this->backupDatabase($log, $dumpBinary);
+            }
+            // Back up every file before changing any of them.
+            foreach ($files as $relative => $path) {
+                $this->remember($relative);
+            }
+            $this->saveJournal();
+            foreach ($files as $relative => $path) {
+                $this->installFile($path, $relative);
+            }
+            $this->saveJournal();
+            $this->snapshotGeneratedFiles();
+            if ($needComposer) {
+                $vendor = $this->base.'/vendor';
+                if (is_link($vendor)) {
+                    throw new \RuntimeException('vendor es un enlace simbólico; requiere actualización manual.');
+                }
+                if (is_dir($vendor)) {
+                    // Composer may change or remove existing packages; retain a complete copy.
+                    $this->copyTree($vendor, $this->run.'/vendor-before');
+                    $this->vendorBackedUp = true;
+                }
+                $this->vendorInstalling = true;
+                $this->saveJournal();
+                $this->runProcess([$this->php, $this->composer, 'install', '--no-dev', '--optimize-autoloader', '--no-interaction', '--prefer-dist'], $log);
+                $this->runProcess([$this->php, $this->composer, 'check-platform-reqs', '--no-dev', '--no-interaction'], $log);
+            }
+            if (! $this->autoloadIsUsable()) {
+                throw new \RuntimeException('El autoload de Composer no está operativo o es autoritativo.');
+            }
+            $this->runArtisan(['config:clear'], $log);
+            $this->runArtisan(['--version'], $log);
+            if (! $this->option('no-migrate')) {
+                if (! hash_equals($databaseFingerprint, $this->cliDatabaseFingerprint())) {
+                    throw new \RuntimeException('La conexión de BD de PHP CLI no coincide con la que se ha respaldado.');
+                }
+                $this->saveJournal(true);
+                $migrationStarted = true;
+                $this->runArtisan(['migrate', '--force'], $log);
+            }
+            $this->runArtisan(['optimize:clear'], $log);
+            $this->runArtisan(['--version'], $log);
+            $this->runArtisan(['up'], $log);
+            $maintenance = false;
+            // Metadata and cleanup are best effort after reopening the successfully updated app.
+            try {
+                file_put_contents($root.'/last-success.json', json_encode([
+                    'run_id' => $runId, 'date' => date(DATE_ATOM), 'sha256' => hash_file('sha256', $archive),
+                    'type' => $full ? 'full' : 'partial', 'files' => count($files),
+                ], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));
+                $this->removeTree($tmp);
+                $this->rotateSuccessfulRuns($root, max(1, (int) $this->option('keep-backups')));
+            } catch (\Throwable $e) {
+                $log('AVISO: limpieza de temporales: '.$e->getMessage());
+            }
+            file_put_contents($this->run.'/success', date(DATE_ATOM));
+            $log('Actualización aplicada con éxito.');
+
+            return self::SUCCESS;
         } catch (\Throwable $e) {
-            throw new \RuntimeException('No se pudo extraer el archivo: '.$e->getMessage());
-        }
-    }
-
-    /**
-     * Detecta el directorio fuente real dentro del directorio extraído.
-     * GitHub genera ZIPs con un subdirectorio raíz como "repo-main/" o "repo-v1.2.3/".
-     */
-    protected function detectSourceDir(string $tmpDir, callable $log): string
-    {
-        $entries = array_values(array_filter(
-            glob($tmpDir.'/*') ?: [],
-            fn ($e) => is_dir($e)
-        ));
-
-        // Si hay exactamente un subdirectorio que contiene una estructura Laravel, úsalo
-        if (count($entries) === 1 && is_dir($entries[0].'/app')) {
-            $log('Detectado directorio raíz del paquete: '.basename($entries[0]));
-
-            return $entries[0];
-        }
-
-        return $tmpDir;
-    }
-
-    /**
-     * Sincroniza archivos desde $src a $dest, excluyendo los directorios indicados.
-     * Usa rsync si está disponible, PHP recursivo en caso contrario.
-     */
-    protected function syncFiles(string $src, string $dest, array $excludes, string $backupDir, callable $log): void
-    {
-        if ($this->rsyncAvailable && $this->procOpenAvailable) {
-            $excludeArgs = implode(' ', array_map(
-                fn ($e) => '--exclude='.escapeshellarg(trim($e, '/')),
-                $excludes
-            ));
-            $rsyncCmd = "rsync -a --delete {$excludeArgs} "
-                .'--backup --backup-dir='.escapeshellarg($backupDir).' '
-                .escapeshellarg(rtrim($src, '/').'/').' '
-                .escapeshellarg(rtrim($dest, '/').'/');
-            $this->runShell($rsyncCmd, null, $log);
-
-            return;
-        }
-
-        $log('Usando sincronización PHP recursiva (rsync/proc_open no disponible)...');
-        $this->phpSyncDir($src, $dest, $excludes, $backupDir, $log);
-    }
-
-    /**
-     * Sincronización de directorios mediante PHP puro (sin rsync).
-     */
-    protected function phpSyncDir(string $src, string $dest, array $excludes, string $backupDir, callable $log): void
-    {
-        $src = rtrim($src, '/');
-        $dest = rtrim($dest, '/');
-        $copied = 0;
-
-        $iterator = new \RecursiveIteratorIterator(
-            new \RecursiveDirectoryIterator($src, \FilesystemIterator::SKIP_DOTS),
-            \RecursiveIteratorIterator::SELF_FIRST
-        );
-
-        foreach ($iterator as $item) {
-            $relativePath = substr($item->getPathname(), strlen($src) + 1);
-
-            // Comprobar exclusiones (primer componente del path)
-            $firstSegment = explode(DIRECTORY_SEPARATOR, $relativePath)[0];
-            foreach ($excludes as $ex) {
-                if ($firstSegment === trim($ex, '/')) {
-                    continue 2;
-                }
-            }
-
-            $destPath = $dest.DIRECTORY_SEPARATOR.$relativePath;
-
-            if ($item->isDir()) {
-                if (! is_dir($destPath)) {
-                    mkdir($destPath, 0755, true);
-                }
+            $log('Error durante la actualización: '.$e->getMessage());
+            if ($migrationStarted) {
+                // MySQL DDL may commit partially. Never blindly import a dump over a live DB.
+                $log('La migración pudo modificar la base de datos. Se conservan código nuevo y respaldos; no se restaura automáticamente la BD. Revise el log y restaure una copia coherente o complete la migración por SSH.');
+                $log('La aplicación permanece en mantenimiento si no se había reabierto.');
             } else {
-                // Hacer backup del fichero existente antes de sobreescribir
-                if (file_exists($destPath)) {
-                    $bkPath = $backupDir.DIRECTORY_SEPARATOR.$relativePath;
-                    if (! is_dir(dirname($bkPath))) {
-                        mkdir(dirname($bkPath), 0755, true);
+                try {
+                    $this->rollback($log);
+                    if ($maintenance) {
+                        $this->runArtisan(['config:clear'], $log);
+                        $this->runArtisan(['up'], $log);
+                        $maintenance = false;
                     }
-                    copy($destPath, $bkPath);
+                } catch (\Throwable $restoreError) {
+                    $rollbackOk = false;
+                    $log('Rollback incompleto: '.$restoreError->getMessage());
                 }
-                if (! is_dir(dirname($destPath))) {
-                    mkdir(dirname($destPath), 0755, true);
-                }
-                copy($item->getPathname(), $destPath);
-                $copied++;
+                $log($rollbackOk ? 'Rollback de archivos completado.' : 'Se requiere recuperación manual desde '.$this->run);
             }
+            file_put_contents($this->run.'/failed', date(DATE_ATOM));
+            return self::FAILURE;
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
         }
-
-        $log("Sincronización PHP completada: {$copied} archivo(s) copiado(s).");
     }
 
-    /**
-     * Restaura el backup en caso de rollback usando PHP puro.
-     */
-    protected function phpRestoreBackup(string $backupDir, string $dest, callable $log): void
+    private function prepareEnvironment(string $root): void
     {
-        if ($this->rsyncAvailable && $this->procOpenAvailable) {
-            $this->runShell('rsync -a '.escapeshellarg($backupDir.'/').' '.escapeshellarg($dest.'/'), null, $log);
-
-            return;
+        $home = getenv('HOME');
+        if (! $home || ! is_dir($home) || ! is_writable($home)) {
+            $home = $root.'/process-home';
         }
+        $composerHome = $root.'/composer-home';
+        $this->mkdir($home, 0700);
+        $this->mkdir($composerHome, 0700);
+        $path = array_filter(array_merge(explode(PATH_SEPARATOR, getenv('PATH') ?: ''), [PHP_BINDIR, '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin']));
+        $this->environment = ['HOME' => $home, 'COMPOSER_HOME' => $composerHome, 'COMPOSER_CACHE_DIR' => $composerHome.'/cache', 'PATH' => implode(PATH_SEPARATOR, array_unique($path)), 'COMPOSER_NO_INTERACTION' => '1', 'COMPOSER' => 'composer.json', 'COMPOSER_VENDOR_DIR' => false, 'COMPOSER_IGNORE_PLATFORM_REQS' => false, 'COMPOSER_IGNORE_PLATFORM_REQ' => false];
+    }
 
-        $backupDir = rtrim($backupDir, '/');
-        $dest = rtrim($dest, '/');
-        $restored = 0;
+    private function configurePhpEnvironment(): void
+    {
+        // Shared hosting may prohibit executing scripts or symlinks inside storage.
+        // Invoke the verified PHP directly and prefer its installed directory in PATH.
+        $this->environment['PATH'] = dirname($this->php).PATH_SEPARATOR.$this->environment['PATH'];
+        $this->environment['PHP_BINARY'] = $this->php;
+    }
 
-        $iterator = new \RecursiveIteratorIterator(
-            new \RecursiveDirectoryIterator($backupDir, \FilesystemIterator::SKIP_DOTS),
-            \RecursiveIteratorIterator::SELF_FIRST
+    private function verifyComposerScriptPhp(): void
+    {
+        // Composer scripts may invoke bare php instead of @php. Check that the
+        // actual shell resolves it to the correct CLI branch before changing files.
+        $code = 'echo PHP_SAPI."|".PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;';
+        $process = Process::fromShellCommandline('php -r '.escapeshellarg($code), $this->base, $this->environment);
+        $process->setTimeout(10)->run();
+        $expected = 'cli|'.PHP_MAJOR_VERSION.'.'.PHP_MINOR_VERSION;
+        if (! $process->isSuccessful() || trim($process->getOutput()) !== $expected) {
+            throw new \RuntimeException('El PHP de PATH no coincide con el PHP CLI seleccionado para los scripts de Composer. Configure UPDATE_PHP_BINARY con un ejecutable php de la rama correcta, o instale las dependencias mediante SSH antes de actualizar.');
+        }
+    }
+
+    private function candidates(array $names): array
+    {
+        $paths = [];
+        foreach (explode(PATH_SEPARATOR, $this->environment['PATH']) as $dir) {
+            foreach ($names as $name) {
+                $paths[] = rtrim($dir, '/').'/'.$name;
+            }
+        }
+        return $paths;
+    }
+
+    private function findPhp(): string
+    {
+        $override = config('updates.php_binary');
+        $branch = PHP_MAJOR_VERSION.'.'.PHP_MINOR_VERSION;
+        $compact = PHP_MAJOR_VERSION.PHP_MINOR_VERSION;
+        $paths = $override ? [$override] : array_merge(
+            [PHP_BINDIR.'/php', dirname(PHP_BINARY).'/php', PHP_BINARY, '/opt/alt/php'.$compact.'/usr/bin/php', '/opt/cpanel/ea-php'.$compact.'/root/usr/bin/php', '/opt/plesk/php/'.$branch.'/bin/php'],
+            $this->candidates(['php'.$branch, 'php'.$compact, 'php']),
+            glob('/opt/alt/php*/usr/bin/php') ?: [], glob('/opt/cpanel/ea-php*/root/usr/bin/php') ?: [], glob('/opt/plesk/php/*/bin/php') ?: []
         );
-
-        foreach ($iterator as $item) {
-            $relativePath = substr($item->getPathname(), strlen($backupDir) + 1);
-            $destPath = $dest.DIRECTORY_SEPARATOR.$relativePath;
-
-            if ($item->isDir()) {
-                if (! is_dir($destPath)) {
-                    mkdir($destPath, 0755, true);
+        foreach (array_unique($paths) as $path) {
+            if (! str_starts_with($path, '/') || ! is_file($path) || ! is_executable($path)) {
+                continue;
+            }
+            try {
+                $p = new Process([$path, '-r', 'echo PHP_SAPI."|".PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;'], $this->base, $this->environment);
+                $p->setTimeout(10)->run();
+                if ($p->isSuccessful() && trim($p->getOutput()) === 'cli|'.$branch) {
+                    return $path;
                 }
-            } else {
-                copy($item->getPathname(), $destPath);
-                $restored++;
+            } catch (\Throwable) {
+                // Try another candidate.
             }
         }
-
-        $log("Rollback PHP completado: {$restored} archivo(s) restaurado(s).");
+        throw new \RuntimeException('No se encontró PHP CLI de la misma rama que PHP web ('.$branch.'). Configure UPDATE_PHP_BINARY en .env.');
     }
 
-    /**
-     * Llama a un comando Artisan internamente (sin proc_open).
-     * Registra la salida en el log de actualización.
-     */
-    protected function callArtisan(string $command, array $params, callable $log): void
+    private function findComposer(): string
     {
-        $log("Artisan: {$command} ".json_encode($params));
-        Artisan::call($command, $params);
-        $output = trim(Artisan::output());
-        if ($output) {
-            $log($output);
-        }
-    }
-
-    /**
-     * Comprueba si un comando de shell existe en el PATH.
-     */
-    protected function commandExists(string $cmd): bool
-    {
-        if (! function_exists('exec')) {
-            return false;
-        }
-        $out = [];
-        $ret = 0;
-        @\exec('command -v '.escapeshellarg($cmd).' 2>/dev/null', $out, $ret);
-
-        return $ret === 0 && ! empty($out);
-    }
-
-
-    protected function dumpDatabaseIfPossible(string $dumpPath, callable $log): void
-    {
-        if (! function_exists('exec')) {
-            $log('AVISO: exec() no disponible en este servidor — se omite el dump de BD previo a la actualización.');
-
-            return;
-        }
-
-        $default = config('database.default');
-        $cfg = config("database.connections.{$default}", []);
-        if (empty($cfg) || empty($cfg['driver'])) {
-            $log('No se pudo determinar la conexión de BD para dump.');
-
-            return;
-        }
-
-        if ($cfg['driver'] === 'mysql') {
-            $user = $cfg['username'] ?? null;
-            $pass = $cfg['password'] ?? null;
-            $db = $cfg['database'] ?? null;
-            $host = $cfg['host'] ?? '127.0.0.1';
-            $port = $cfg['port'] ?? 3306;
-
-            $cmd = sprintf('mysqldump --single-transaction -h %s -P %s -u %s %s %s > %s',
-                escapeshellarg($host), escapeshellarg($port), escapeshellarg($user), escapeshellarg($pass ? '-p'.escapeshellarg($pass) : ''), escapeshellarg($db), escapeshellarg($dumpPath)
-            );
-            // Trying without embedding password in arg to avoid shell exposure
-            $cmd = sprintf('mysqldump --single-transaction -h %s -P %s -u %s %s > %s',
-                escapeshellarg($host), escapeshellarg($port), escapeshellarg($user), escapeshellarg($db), escapeshellarg($dumpPath)
-            );
-            $log('Ejecutando: '.$cmd);
-            @\exec($cmd, $out, $ret);
-            if ($ret !== 0) {
-                $log('mysqldump no disponible o fallo al crear dump.');
+        $override = config('updates.composer_binary');
+        $paths = $override ? [$override] : array_merge($this->candidates(['composer2', 'composer', 'composer.phar']), [$this->base.'/composer.phar']);
+        foreach (array_unique($paths) as $path) {
+            if (! str_starts_with($path, '/') || ! is_file($path) || ! is_readable($path)) {
+                continue;
             }
-
-            return;
-        }
-
-        if ($cfg['driver'] === 'pgsql') {
-            $db = $cfg['database'] ?? null;
-            $log('Intentando pg_dump para '.$db);
-            $cmd = sprintf('pg_dump %s > %s', escapeshellarg($db), escapeshellarg($dumpPath));
-            @\exec($cmd, $out, $ret);
-            if ($ret !== 0) {
-                $log('pg_dump no disponible o fallo al crear dump.');
-            }
-
-            return;
-        }
-
-        $log('Driver de BD no soportado para dump automático: '.$cfg['driver']);
-    }
-
-    protected function restoreDatabaseIfPossible(string $dumpPath, callable $log): void
-    {
-        if (! function_exists('exec')) {
-            $log('AVISO: exec() no disponible — no se puede restaurar el dump de BD automáticamente.');
-
-            return;
-        }
-
-        $default = config('database.default');
-        $cfg = config("database.connections.{$default}", []);
-        if (empty($cfg) || empty($cfg['driver'])) {
-            $log('No se pudo determinar la conexión de BD para restaurar.');
-
-            return;
-        }
-
-        if ($cfg['driver'] === 'mysql') {
-            $user = $cfg['username'] ?? null;
-            $db = $cfg['database'] ?? null;
-            $host = $cfg['host'] ?? '127.0.0.1';
-            $port = $cfg['port'] ?? 3306;
-            $cmd = sprintf('mysql -h %s -P %s -u %s %s < %s', escapeshellarg($host), escapeshellarg($port), escapeshellarg($user), escapeshellarg($db), escapeshellarg($dumpPath));
-            $log('Ejecutando: '.$cmd);
-            @\exec($cmd, $out, $ret);
-            if ($ret !== 0) {
-                $log('mysql no disponible o fallo al restaurar dump.');
-            }
-
-            return;
-        }
-
-        if ($cfg['driver'] === 'pgsql') {
-            $db = $cfg['database'] ?? null;
-            $cmd = sprintf('psql %s < %s', escapeshellarg($db), escapeshellarg($dumpPath));
-            @\exec($cmd, $out, $ret);
-            if ($ret !== 0) {
-                $log('psql no disponible o fallo al restaurar dump.');
-            }
-
-            return;
-        }
-
-        $log('Driver de BD no soportado para restauración automática: '.$cfg['driver']);
-    }
-
-    protected function downloadSource(string $source, string $destDir, ?string $checksum = null): string
-    {
-        // Si es URL
-        if (preg_match('#^https?://#i', $source)) {
-            $filename = basename(parse_url($source, PHP_URL_PATH));
-            $target = rtrim($destDir, '/').'/'.$filename;
-
-            $this->info("Descargando {$source}...");
-            // checksum will be verified after download if provided
-            // Intentar file_get_contents, fallback a curl
-            $contents = @file_get_contents($source);
-            if ($contents !== false) {
-                file_put_contents($target, $contents);
-
-                return $target;
-            }
-
-            // fallback curl
-            $ch = curl_init($source);
-            $fp = fopen($target, 'w');
-            curl_setopt($ch, CURLOPT_FILE, $fp);
-            curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
-            curl_setopt($ch, CURLOPT_FAILONERROR, true);
-            $res = curl_exec($ch);
-            if ($res === false) {
-                fclose($fp);
-                unlink($target);
-                throw new \RuntimeException('Error al descargar archivo: '.curl_error($ch));
-            }
-            curl_close($ch);
-            fclose($fp);
-            // validar checksum si se proporcionó
-            if ($checksum) {
-                $hash = hash_file('sha256', $target);
-                if (! hash_equals($hash, $checksum)) {
-                    unlink($target);
-                    throw new \RuntimeException('Checksum inválido para el archivo descargado. Esperado: '.$checksum.', obtenido: '.$hash);
+            try {
+                $p = new Process([$this->php, $path, '--version', '--no-ansi'], $this->base, $this->environment);
+                $p->setTimeout(15)->run();
+                if ($p->isSuccessful() && preg_match('/Composer version 2\./i', $p->getOutput().$p->getErrorOutput())) {
+                    return $path;
                 }
-                $this->info('Checksum verificado correctamente.');
+            } catch (\Throwable) {
+                // Try another candidate.
             }
-
-            return $target;
         }
+        throw new \RuntimeException('Composer 2 no está disponible con el PHP seleccionado. Configure UPDATE_COMPOSER_BINARY en .env.');
+    }
 
-        // Ruta local
-        if (! file_exists($source)) {
-            throw new \InvalidArgumentException('El archivo fuente no existe: '.$source);
+    private function runProcess(array $command, callable $log, ?string $cwd = null): void
+    {
+        $log('Ejecutando: '.implode(' ', array_map(fn ($arg) => escapeshellarg($arg), $command)));
+        $p = new Process($command, $cwd ?? $this->base, $this->environment);
+        $p->setTimeout(3000);
+        $p->run(function ($type, $buffer) use ($log) { $log(trim($buffer)); });
+        if (! $p->isSuccessful()) {
+            throw new \RuntimeException('Comando falló (código '.$p->getExitCode().'): '.$command[0].' '.($command[1] ?? ''));
         }
+    }
 
+    private function runArtisan(array $arguments, callable $log): void
+    {
+        $this->runProcess([$this->php, $this->base.'/artisan', ...$arguments], $log);
+    }
+
+    private function obtainArchive(string $source): string
+    {
+        if (preg_match('~^https://~i', $source)) {
+            // Administrative updates execute trusted code. Only use a trusted HTTPS source.
+            $response = \Illuminate\Support\Facades\Http::timeout(300)->withOptions(['sink' => $this->run.'/package.zip', 'allow_redirects' => ['protocols' => ['https']]])->get($source);
+            $response->throw();
+            $source = $this->run.'/package.zip';
+        } elseif (preg_match('~^[a-z][a-z0-9+.-]*://~i', $source)) {
+            throw new \RuntimeException('Solo se admiten URLs HTTPS.');
+        }
+        if (! is_file($source) || ! is_readable($source) || filesize($source) > 268435456) {
+            throw new \RuntimeException('Paquete inexistente, ilegible o superior a 256 MiB.');
+        }
         return $source;
     }
 
-    protected function runShell(string $cmd, ?string $cwd = null, ?callable $log = null): void
+    private function extractZip(string $archive, string $dest): void
     {
-        $this->info("Ejecutando: {$cmd}");
-        if ($log) {
-            $log('Ejecutando: '.$cmd);
+        if (! class_exists(\ZipArchive::class)) {
+            throw new \RuntimeException('Se requiere la extensión PHP zip.');
         }
-
-        // Ensure common bin dirs are in PATH so commands like php/composer are found
-        $currentPath = getenv('PATH') ?: '';
-        $extraPaths = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'];
-        $parts = array_filter(array_unique(array_merge(explode(':', $currentPath), $extraPaths)));
-        $newPath = implode(':', $parts);
-
-        $process = Process::fromShellCommandline($cmd, $cwd ?? base_path(), ['PATH' => $newPath]);
-        $process->setTimeout(3000);
-        $process->run(function ($type, $buffer) use ($log) {
-            if ($log) {
-                $log(trim($buffer));
+        $zip = new \ZipArchive;
+        if ($zip->open($archive) !== true) {
+            throw new \RuntimeException('Paquete ZIP inválido. No se admiten tar.gz en esta versión.');
+        }
+        try {
+            $total = 0;
+            $seen = [];
+            if ($zip->numFiles > 50000) {
+                throw new \RuntimeException('Demasiadas entradas en el ZIP.');
             }
-            $this->line($buffer);
-        });
-
-        if (! $process->isSuccessful()) {
-            throw new \RuntimeException('Comando falló: '.$cmd."\n".$process->getErrorOutput());
+            for ($i = 0; $i < $zip->numFiles; $i++) {
+                $stat = $zip->statIndex($i);
+                $name = $stat['name'];
+                $relative = rtrim($name, '/');
+                $this->validateRelativePath($relative);
+                if (isset($seen[$relative])) {
+                    throw new \RuntimeException('Ruta duplicada en ZIP: '.$relative);
+                }
+                $seen[$relative] = true;
+                $opsys = $attributes = 0;
+                $zip->getExternalAttributesIndex($i, $opsys, $attributes);
+                $mode = ($attributes >> 16) & 0170000;
+                if ($opsys === \ZipArchive::OPSYS_UNIX && ! in_array($mode, [0, 0040000, 0100000], true)) {
+                    throw new \RuntimeException('Enlace simbólico o archivo especial en ZIP: '.$relative);
+                }
+                $total += $stat['size'];
+                if ($total > 2147483648) {
+                    throw new \RuntimeException('ZIP descomprimido superior a 2 GiB.');
+                }
+                $target = $dest.'/'.$relative;
+                if (str_ends_with($name, '/')) {
+                    $this->mkdir($target, 0700);
+                    continue;
+                }
+                $this->mkdir(dirname($target), 0700);
+                $in = $zip->getStream($name);
+                $out = fopen($target, 'xb');
+                if (! $in || ! $out) {
+                    if (is_resource($in)) fclose($in);
+                    if (is_resource($out)) fclose($out);
+                    throw new \RuntimeException('No se pudo extraer '.$relative);
+                }
+                try {
+                    if (stream_copy_to_stream($in, $out, $stat['size']+1) !== $stat['size']) {
+                        throw new \RuntimeException('Extracción incompleta: '.$relative);
+                    }
+                } finally {
+                    fclose($in);
+                    fclose($out);
+                }
+            }
+        } finally {
+            $zip->close();
         }
     }
 
-    protected function rrmdir(string $dir): void
+    private function validateRelativePath(string $relative): void
     {
-        if (! is_dir($dir)) {
+        if ($relative === '' || str_contains($relative, '\\') || preg_match('/[\x00-\x1f\x7f:]/', $relative) || preg_match('~(^|/)(\.{1,2})($|/)~', $relative) || str_starts_with($relative, '/') || str_contains($relative, '//')) {
+            throw new \RuntimeException('Ruta inválida en paquete.');
+        }
+    }
+
+    private function sourceDirectory(string $tmp): string
+    {
+        $entries = array_values(array_filter(scandir($tmp), fn ($name) => ! in_array($name, ['.', '..', '__MACOSX', '.DS_Store'], true)));
+        $roots = ['app', 'bootstrap', 'config', 'database', 'lang', 'public', 'resources', 'routes', 'tests'];
+        if (count($entries) === 1 && is_dir($tmp.'/'.$entries[0]) && ! in_array($entries[0], $roots, true)) {
+            return $tmp.'/'.$entries[0];
+        }
+        return $tmp;
+    }
+
+    private function allowed(string $relative): bool
+    {
+        $parts = explode('/', $relative);
+        foreach ($parts as $part) {
+            if ($part === '.git' || $part === '.DS_Store' || $part === 'auth.json' || str_starts_with($part, '.env') || preg_match('/\.(sqlite[0-9]?|sqlite-wal|sqlite-shm|sql|log|bak)$/i', $part)) {
+                return false;
+            }
+        }
+        if (in_array($relative, ['artisan', 'composer.json', 'composer.lock', 'package.json', 'package-lock.json', 'vite.config.js', 'phpunit.xml', 'pint.json'], true)) {
+            return true;
+        }
+        if (str_starts_with($relative, 'bootstrap/cache/') || str_starts_with($relative, 'public/storage/') || $relative === 'public/storage' || $relative === 'public/hot' || ($relative === 'public/.htaccess' && is_file($this->base.'/public/.htaccess'))) {
+            return false;
+        }
+        if ($parts[0] === 'database') {
+            return in_array($parts[1] ?? '', ['migrations', 'factories', 'seeders'], true);
+        }
+        return in_array($parts[0], ['app', 'bootstrap', 'config', 'lang', 'public', 'resources', 'routes', 'tests'], true) && count($parts) > 1;
+    }
+
+    private function packageFiles(string $source): array
+    {
+        $result = [];
+        $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($source, \FilesystemIterator::SKIP_DOTS));
+        foreach ($it as $file) {
+            $relative = substr($file->getPathname(), strlen($source) + 1);
+            if (! $this->allowed($relative)) continue;
+            if (! $file->isFile() || $file->isLink()) throw new \RuntimeException('Archivo no regular: '.$relative);
+            $this->safeDestination($relative);
+            $result[$relative] = $file->getPathname();
+        }
+        if (! $result) throw new \RuntimeException('El ZIP no contiene archivos de aplicación admitidos.');
+        ksort($result);
+        return $result;
+    }
+
+    private function safeDestination(string $relative): string
+    {
+        clearstatcache();
+        $this->validateRelativePath($relative);
+        $path = $this->base;
+        $parts = explode('/', $relative);
+        foreach ($parts as $i => $part) {
+            $path .= '/'.$part;
+            if (is_link($path)) throw new \RuntimeException('Destino con enlace simbólico: '.$relative);
+            if (file_exists($path) && ($i === count($parts)-1 ? ! is_file($path) : ! is_dir($path))) {
+                throw new \RuntimeException('Conflicto de tipo de archivo: '.$relative);
+            }
+        }
+        return $path;
+    }
+
+    private function changedFiles(array $files): array
+    {
+        return array_filter($files, function (string $source, string $relative): bool {
+            $dest = $this->safeDestination($relative);
+            if (! is_file($dest)) return true;
+            $a = hash_file('sha256', $source);
+            $b = hash_file('sha256', $dest);
+            if ($a === false || $b === false) throw new \RuntimeException('No se pudo comparar: '.$relative);
+            return ! hash_equals($a, $b);
+        }, ARRAY_FILTER_USE_BOTH);
+    }
+
+    private function hasPendingMigrations(): bool
+    {
+        $migrator = app('migrator');
+        if (! $migrator->repositoryExists()) return true;
+        $files = $migrator->getMigrationFiles(array_merge($migrator->paths(), [database_path('migrations')]));
+        return count(array_diff(array_keys($files), $migrator->getRepository()->getRan())) > 0;
+    }
+
+    private function preflightFiles(array $files): void
+    {
+        $bytes = 0;
+        foreach ($files as $relative => $source) {
+            $dest = $this->safeDestination($relative);
+            $parent = dirname($dest);
+            while (! is_dir($parent)) $parent = dirname($parent);
+            if (! is_writable($parent)) throw new \RuntimeException('Directorio no escribible: '.$parent);
+            $bytes += filesize($source) + (is_file($dest) ? filesize($dest) : 0);
+        }
+        foreach ([$this->base, $this->run] as $dir) {
+            $free = @disk_free_space($dir);
+            if ($free !== false && $free < $bytes) throw new \RuntimeException('Espacio insuficiente para archivos y sus copias de seguridad.');
+        }
+    }
+
+    private function dependencyChanges(array $files): bool
+    {
+        foreach (['composer.json', 'composer.lock'] as $name) {
+            if (isset($files[$name]) && (! is_file($this->base.'/'.$name) || hash_file('sha256', $files[$name]) !== hash_file('sha256', $this->base.'/'.$name))) return true;
+        }
+        return false;
+    }
+
+    private function vendorMatchesLock(): bool
+    {
+        try {
+            if (! is_file($this->base.'/composer.lock') || ! is_file($this->base.'/vendor/composer/installed.json')) return false;
+            $lock = json_decode(file_get_contents($this->base.'/composer.lock'), true, flags: JSON_THROW_ON_ERROR);
+            $installed = json_decode(file_get_contents($this->base.'/vendor/composer/installed.json'), true, flags: JSON_THROW_ON_ERROR);
+            if (! is_file($this->base.'/vendor/autoload.php') || ! isset($lock['packages'], $installed['packages'])) return false;
+            $versions = array_column($installed['packages'], null, 'name');
+            foreach ($lock['packages'] as $package) {
+                $actual = $versions[$package['name']] ?? [];
+                if (($actual['version'] ?? null) !== $package['version'] || ($actual['source']['reference'] ?? null) !== ($package['source']['reference'] ?? null)) return false;
+            }
+            return true;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    private function remember(string $relative): void
+    {
+        if (array_key_exists($relative, $this->journal)) return;
+        $dest = $this->safeDestination($relative);
+        $exists = is_file($dest);
+        if ($exists) {
+            $this->copyFile($dest, $this->run.'/backups/'.$relative);
+            $this->originalModes[$relative] = fileperms($dest) & 0777;
+        }
+        $this->journal[$relative] = $exists;
+    }
+
+    private function saveJournal(bool $migrationStarted = false): void
+    {
+        $data = json_encode(['files' => $this->journal, 'directories' => $this->createdDirectories, 'generated_before' => $this->generatedBefore, 'modes' => $this->originalModes, 'vendor_backed_up' => $this->vendorBackedUp, 'vendor_installing' => $this->vendorInstalling, 'migration_started' => $migrationStarted], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR);
+        if (file_put_contents($this->run.'/journal.json.tmp', $data, LOCK_EX) === false || ! rename($this->run.'/journal.json.tmp', $this->run.'/journal.json')) throw new \RuntimeException('No se pudo guardar el registro de recuperación.');
+    }
+
+    private function installFile(string $source, string $relative): void
+    {
+        $dest = $this->safeDestination($relative);
+        $dir = dirname($dest);
+        $missing = [];
+        while (! is_dir($dir)) { $missing[] = $dir; $dir = dirname($dir); }
+        foreach (array_reverse($missing) as $directory) {
+            $this->mkdir($directory);
+            $this->createdDirectories[] = $directory;
+        }
+        $mode = is_file($dest) ? fileperms($dest) & 0777 : ($relative === 'artisan' ? 0755 : 0644);
+        $temp = tempnam(dirname($dest), '.asovec-update-');
+        if ($temp === false) throw new \RuntimeException('No se pudo crear archivo temporal.');
+        try {
+            $this->copyFile($source, $temp);
+            if (! chmod($temp, $mode) || ! rename($temp, $dest)) throw new \RuntimeException('No se pudo instalar '.$relative);
+        } finally {
+            if (is_file($temp)) unlink($temp);
+        }
+    }
+
+    private function generatedFiles(): array
+    {
+        $result = [];
+        foreach (['public', 'bootstrap/cache'] as $root) {
+            $dir = $this->base.'/'.$root;
+            if (! is_dir($dir)) continue;
+            $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS));
+            foreach ($it as $file) {
+                $relative = substr($file->getPathname(), strlen($this->base)+1);
+                if ($file->isLink() || ! $file->isFile()) continue;
+                if (str_starts_with($relative, 'public/storage/')) continue;
+                $result[$relative] = true;
+            }
+        }
+        return $result;
+    }
+
+    private function snapshotGeneratedFiles(): void
+    {
+        $this->generatedBefore = $this->generatedFiles();
+        foreach ($this->generatedBefore as $relative => $_) $this->remember($relative);
+        $this->saveJournal();
+    }
+
+    private function rollback(callable $log): void
+    {
+        if ($this->vendorInstalling) {
+            $this->removeTree($this->base.'/vendor');
+        }
+        if ($this->vendorInstalling && $this->vendorBackedUp && ! @rename($this->run.'/vendor-before', $this->base.'/vendor')) {
+            $this->copyTree($this->run.'/vendor-before', $this->base.'/vendor');
+        }
+        if ($this->generatedBefore !== null) {
+            foreach (array_diff_key($this->generatedFiles(), $this->generatedBefore) as $relative => $_) {
+                if (! unlink($this->safeDestination($relative))) throw new \RuntimeException('No se pudo retirar '.$relative);
+            }
+        }
+        foreach (array_reverse($this->journal, true) as $relative => $existed) {
+            $dest = $this->safeDestination($relative);
+            if ($existed) {
+                $this->installFile($this->run.'/backups/'.$relative, $relative);
+                if (! chmod($dest, $this->originalModes[$relative])) throw new \RuntimeException('No se pudo restaurar permisos de '.$relative);
+            } elseif (is_file($dest) && ! unlink($dest)) {
+                throw new \RuntimeException('No se pudo retirar '.$relative);
+            }
+        }
+        foreach (array_reverse($this->createdDirectories) as $dir) {
+            if (is_dir($dir) && count(scandir($dir)) === 2) rmdir($dir);
+        }
+    }
+
+    private function autoloadIsUsable(): bool
+    {
+        $code = <<<'CODE'
+$loader = require 'vendor/autoload.php';
+$lock = json_decode(file_get_contents('composer.lock'), true, flags: JSON_THROW_ON_ERROR);
+foreach (array_merge([$lock['platform'] ?? []], array_column($lock['packages'], 'require')) as $requirements) {
+    foreach ($requirements as $name => $constraint) {
+        if (str_starts_with($name, 'ext-') && !extension_loaded(substr($name, 4))) { exit(2); }
+    }
+}
+exit(!$loader->isClassMapAuthoritative() && class_exists('Illuminate\Foundation\Application') ? 0 : 1);
+CODE;
+        $p = new Process([$this->php, '-r', $code], $this->base, $this->environment);
+        $p->setTimeout(30)->run();
+        return $p->isSuccessful();
+    }
+
+    private function databaseFingerprint(): string
+    {
+        $connection = DB::connection();
+        $cfg = $connection->getConfig();
+        return hash('sha256', json_encode([$connection->getDriverName(), $connection->getDatabaseName(), $cfg['host'] ?? null, $cfg['port'] ?? null, $cfg['unix_socket'] ?? null, $cfg['username'] ?? null, $cfg['prefix'] ?? null], JSON_THROW_ON_ERROR));
+    }
+
+    private function cliDatabaseFingerprint(): string
+    {
+        $code = <<<'CODE'
+require 'vendor/autoload.php';
+$app = require 'bootstrap/app.php';
+$app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+if (!$app->isDownForMaintenance()) { exit(2); }
+$c = Illuminate\Support\Facades\DB::connection();
+$cfg = $c->getConfig();
+echo hash('sha256', json_encode([$c->getDriverName(), $c->getDatabaseName(), $cfg['host'] ?? null, $cfg['port'] ?? null, $cfg['unix_socket'] ?? null, $cfg['username'] ?? null, $cfg['prefix'] ?? null], JSON_THROW_ON_ERROR));
+CODE;
+        $p = new Process([$this->php, '-r', $code], $this->base, $this->environment);
+        $p->setTimeout(60)->run();
+        if (! $p->isSuccessful()) throw new \RuntimeException('No se pudo verificar la conexión de BD de PHP CLI.');
+        return trim($p->getOutput());
+    }
+
+    private function backupBinary(): ?string
+    {
+        $driver = DB::connection()->getDriverName();
+        if ($driver === 'sqlite') return null;
+        return DatabaseBackupBinary::resolve($driver, $this->environment['PATH'], [
+            'mysql' => config('updates.mysqldump_binary'),
+            'pgsql' => config('updates.pg_dump_binary'),
+        ]);
+    }
+
+    private function backupDatabase(callable $log, ?string $binary): void
+    {
+        $connection = DB::connection();
+        $cfg = $connection->getConfig();
+        $driver = $connection->getDriverName();
+        if (is_array($cfg['host'] ?? null) || (isset($cfg['read']) || isset($cfg['write']))) {
+            throw new \RuntimeException('La conexión usa varios servidores; el respaldo requiere configuración manual.');
+        }
+        if ($driver === 'sqlite') {
+            $path = $this->run.'/database.sqlite';
+            $pdo = $connection->getPdo();
+            $pdo->exec('VACUUM INTO '.$pdo->quote($path));
+            if (! is_file($path) || filesize($path) === 0) throw new \RuntimeException('Copia SQLite inválida.');
+            chmod($path, 0600);
+            $log('Copia SQLite creada.');
             return;
         }
-        $it = new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS);
-        $files = new \RecursiveIteratorIterator($it, \RecursiveIteratorIterator::CHILD_FIRST);
-        foreach ($files as $file) {
-            if ($file->isDir()) {
-                rmdir($file->getRealPath());
+        $environment = $this->environment;
+        if (in_array($driver, ['mysql', 'mariadb'], true)) {
+            if ($binary === null) throw new \RuntimeException('Falta la herramienta de respaldo.');
+            $command = [$binary, '--single-transaction', '--quick', '--skip-lock-tables', '--user='.(string) $cfg['username']];
+            // MySQL 8 may require PROCESS privileges to dump tablespaces.
+            if (basename($binary) === 'mysqldump') $command[] = '--no-tablespaces';
+            if (! empty($cfg['unix_socket'])) {
+                $command[] = '--socket='.$cfg['unix_socket'];
             } else {
-                unlink($file->getRealPath());
+                $command[] = '--host='.($cfg['host'] ?? '127.0.0.1');
+                $command[] = '--port='.($cfg['port'] ?? 3306);
             }
+            $command[] = '--';
+            $command[] = $cfg['database'];
+            $environment['MYSQL_PWD'] = (string) ($cfg['password'] ?? '');
+        } elseif ($driver === 'pgsql') {
+            if ($binary === null) throw new \RuntimeException('Falta la herramienta de respaldo.');
+            $command = [$binary, '--no-password', '--host='.($cfg['host'] ?? '127.0.0.1'), '--port='.($cfg['port'] ?? 5432), '--username='.$cfg['username'], '--dbname='.$cfg['database']];
+            $environment['PGPASSWORD'] = (string) ($cfg['password'] ?? '');
+            $environment['PGSSLMODE'] = (string) ($cfg['sslmode'] ?? 'prefer');
+        } else {
+            throw new \RuntimeException('No hay copia automática segura para '.$driver.'. Actualice manualmente.');
         }
-        rmdir($dir);
+        $path = $this->run.'/db_dump.sql';
+        $fp = fopen($path, 'xb');
+        if (! $fp) throw new \RuntimeException('No se pudo crear el respaldo SQL.');
+        chmod($path, 0600);
+        try {
+            $p = new Process($command, $this->base, $environment);
+            $p->setTimeout(3000);
+            $p->run(function ($type, $buffer) use ($fp) {
+                if ($type === Process::OUT && fwrite($fp, $buffer) !== strlen($buffer)) throw new \RuntimeException('Error al escribir el respaldo SQL.');
+            });
+            if (! $p->isSuccessful()) throw new \RuntimeException('La herramienta de copia de BD falló (código '.$p->getExitCode().'). Compruebe permisos y conexión.');
+        } catch (\Throwable $e) {
+            fclose($fp);
+            unlink($path);
+            throw $e;
+        }
+        fclose($fp);
+        if (filesize($path) === 0) { unlink($path); throw new \RuntimeException('La copia de BD está vacía.'); }
+        $log('Copia de base de datos creada correctamente ('.$driver.').');
     }
 
-    protected function rotateBackups(string $backupsDir, int $keep): void
+    private function mkdir(string $path, int $mode = 0755): void
     {
-        if (! is_dir($backupsDir)) {
+        if (! is_dir($path) && ! mkdir($path, $mode, true) && ! is_dir($path)) throw new \RuntimeException('No se pudo crear '.$path);
+    }
+
+    private function copyFile(string $source, string $dest): void
+    {
+        $this->mkdir(dirname($dest), 0700);
+        if (! copy($source, $dest) || hash_file('sha256', $source) !== hash_file('sha256', $dest)) throw new \RuntimeException('No se pudo copiar '.$source);
+    }
+
+    private function copyTree(string $source, string $dest): void
+    {
+        if (is_link($source)) {
+            if (! symlink(readlink($source), $dest)) throw new \RuntimeException('No se pudo respaldar enlace '.$source);
             return;
         }
-        $entries = array_values(array_filter(scandir($backupsDir), function ($e) use ($backupsDir) {
-            return $e !== '.' && $e !== '..' && is_dir($backupsDir.'/'.$e);
-        }));
-        if (count($entries) <= $keep) {
-            return;
+        if (is_dir($source)) {
+            $this->mkdir($dest, 0700);
+            foreach (new \FilesystemIterator($source, \FilesystemIterator::SKIP_DOTS) as $item) {
+                $this->copyTree($item->getPathname(), $dest.'/'.$item->getFilename());
+            }
+        } else {
+            if (! is_file($source)) throw new \RuntimeException('Archivo especial en vendor: '.$source);
+            $this->copyFile($source, $dest);
         }
-        // ordenar por nombre (timestamp en el nombre)
-        sort($entries);
-        $toDelete = array_slice($entries, 0, count($entries) - $keep);
-        foreach ($toDelete as $d) {
-            $this->rrmdir($backupsDir.'/'.$d);
-        }
+        if (! chmod($dest, fileperms($source) & 0777)) throw new \RuntimeException('No se pudieron conservar permisos en respaldo.');
+    }
+
+    private function removeTree(string $path): void
+    {
+        if (is_link($path) || is_file($path)) { if (! unlink($path)) throw new \RuntimeException('No se pudo eliminar '.$path); return; }
+        if (! is_dir($path)) return;
+        foreach (new \FilesystemIterator($path, \FilesystemIterator::SKIP_DOTS) as $item) $this->removeTree($item->getPathname());
+        if (! rmdir($path)) throw new \RuntimeException('No se pudo eliminar '.$path);
+    }
+
+    private function rotateSuccessfulRuns(string $root, int $keep): void
+    {
+        $runs = array_filter(glob($root.'/runs/run_*', GLOB_ONLYDIR) ?: [], fn ($dir) => is_file($dir.'/success'));
+        rsort($runs);
+        // Current run does not yet have its success marker.
+        foreach (array_slice($runs, max(0, $keep-1)) as $dir) $this->removeTree($dir);
     }
 }

@@ -9,6 +9,7 @@ use App\Enums\RegistrationStatus;
 use App\Enums\RegistrationType;
 use App\Enums\TransactionSourceType;
 use App\Enums\TransactionType;
+use App\Services\DirectSaleService;
 use Database\Factories\RegistrationFactory;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -33,9 +34,18 @@ class Registration extends Model
         'status',
         'amount',
         'surcharge_amount',
+        'discount_amount',
+        'unit_member_discount',
+        'unit_companion_discount',
         'payment_method',
         'paid_at',
         'notes',
+        'member_quantity',
+        'companion_quantity',
+        'non_member_quantity',
+        'unit_base_price',
+        'unit_companion_surcharge',
+        'unit_non_member_surcharge',
     ];
 
     protected $appends = [
@@ -49,22 +59,164 @@ class Registration extends Model
             'status' => RegistrationStatus::class,
             'amount' => 'decimal:2',
             'surcharge_amount' => 'decimal:2',
+            'discount_amount' => 'decimal:2',
+            'unit_member_discount' => 'decimal:2',
+            'unit_companion_discount' => 'decimal:2',
             'paid_at' => 'datetime',
+            'member_quantity' => 'integer',
+            'companion_quantity' => 'integer',
+            'non_member_quantity' => 'integer',
+            'unit_base_price' => 'decimal:2',
+            'unit_companion_surcharge' => 'decimal:2',
+            'unit_non_member_surcharge' => 'decimal:2',
         ];
     }
 
     protected function totalAmount(): Attribute
     {
         return Attribute::make(
-            get: fn (): string => number_format((float) $this->amount + (float) $this->surcharge_amount, 2, '.', ''),
+            get: fn (): string => number_format((float) $this->amount + (float) $this->surcharge_amount - (float) $this->discount_amount, 2, '.', ''),
         );
+    }
+
+    /** Hold the campaign lock until the sale and its accounting records are committed. */
+    public function save(array $options = [])
+    {
+        return DB::transaction(function () use ($options) {
+            $event = Event::query()->lockForUpdate()->find($this->exists ? $this->getRawOriginal('event_id') : $this->event_id);
+            if (! $this->exists && $event) {
+                $this->setRelation('event', $event);
+            }
+            if ($event?->event_type === EventType::Venta) {
+                if ($this->exists) {
+                    $current = static::query()->lockForUpdate()->findOrFail($this->getKey());
+                    if ($current->status !== ($this->getOriginal('status') ?? RegistrationStatus::Pendiente)) {
+                        throw ValidationException::withMessages(['status' => 'La venta ha cambiado. Recarga la página.']);
+                    }
+                    $this->validateSaleUpdate();
+                }
+                $this->setRelation('event', $event);
+                $this->status ??= RegistrationStatus::Pendiente;
+                if ($this->status === RegistrationStatus::Confirmada) {
+                    $this->paid_at ??= now();
+                    if (! filled($this->payment_method)) {
+                        $this->payment_method = Association::defaultPaymentMethod() ?: 'Transferencia';
+                    }
+                }
+            } elseif ($this->exists && $this->isDirty('event_id') && Event::query()->find($this->event_id)?->event_type === EventType::Venta) {
+                throw ValidationException::withMessages(['event_id' => 'No se puede trasladar una inscripción a una venta especial.']);
+            }
+
+            if ($this->exists && $event?->event_type !== EventType::Venta) {
+                if ((float) $this->getRawOriginal('discount_amount') > 0) {
+                    $current = static::query()->lockForUpdate()->findOrFail($this->getKey());
+                    if ($current->status !== $this->getOriginal('status')) {
+                        throw ValidationException::withMessages(['status' => 'La inscripción ha cambiado. Recarga la página.']);
+                    }
+                    $this->validateSaleUpdate();
+                }
+                $changedTariff = $this->isDirty(['event_id', 'registration_type', 'member_id', 'sponsor_member_id']);
+                $target = $changedTariff ? Event::query()->find($this->event_id) : $event;
+                $targetDiscount = $this->registration_type && $target ? $target->priceFor($this->registration_type)['discount_amount'] : 0;
+                if ($this->isDirty('discount_amount') || ((float) $this->getRawOriginal('discount_amount') > 0
+                    && $this->isDirty(['event_id', 'registration_type', 'member_id', 'sponsor_member_id', 'amount', 'surcharge_amount']))
+                    || ($changedTariff && $targetDiscount > 0)) {
+                    throw ValidationException::withMessages(['discount_amount' => 'Para corregir una inscripción bonificada, cancela y registra una nueva.']);
+                }
+            }
+
+            // Apply payment defaults before the model events run, including free registrations.
+            if ($event && $event->event_type !== EventType::Venta && (
+                ($this->exists && (float) $this->getRawOriginal('discount_amount') > 0)
+                || (! $this->exists && $this->registration_type && $event->priceFor($this->registration_type)['discount_amount'] > 0)
+            )) {
+                $this->status ??= RegistrationStatus::Pendiente;
+                if ($this->status === RegistrationStatus::Confirmada && (! $this->exists || $this->getOriginal('status') === RegistrationStatus::Pendiente)) {
+                    $this->paid_at ??= now();
+                    if (! filled($this->payment_method)) {
+                        $this->payment_method = Association::defaultPaymentMethod() ?: 'Transferencia';
+                    }
+                }
+            }
+
+            return parent::save($options);
+        });
+    }
+
+    protected function validateSaleUpdate(): void
+    {
+        if ($this->isDirty(['event_id', 'member_id', 'registration_type', 'sponsor_member_id', 'registration_sequence', 'registration_number', 'amount', 'surcharge_amount', 'member_quantity', 'companion_quantity', 'non_member_quantity', 'unit_base_price', 'unit_companion_surcharge', 'unit_non_member_surcharge', 'discount_amount', 'unit_member_discount', 'unit_companion_discount'])) {
+            throw ValidationException::withMessages(['member_id' => 'Los datos económicos de una inscripción protegida no se modifican. Cancela y registra una nueva.']);
+        }
+        $original = $this->getOriginal('status');
+        if ($original !== RegistrationStatus::Pendiente && $this->isDirty(['payment_method', 'paid_at'])) {
+            throw ValidationException::withMessages(['payment_method' => 'No se pueden modificar los datos de pago de una inscripción cerrada.']);
+        }
+        if ($this->isDirty('status') && ($original === RegistrationStatus::Cancelada || ($original === RegistrationStatus::Confirmada && $this->status !== RegistrationStatus::Cancelada))) {
+            throw ValidationException::withMessages(['status' => 'La transición de estado no está permitida.']);
+        }
+    }
+
+    public function saleQuantities(): ?array
+    {
+        if (! $this->isVentaEspecial()) {
+            return null;
+        }
+        if ($this->member_quantity === null) {
+            return [
+                'member_quantity' => (int) ($this->registration_type === RegistrationType::Socio),
+                'companion_quantity' => (int) ($this->registration_type === RegistrationType::Acompanante),
+                'non_member_quantity' => (int) ($this->registration_type === RegistrationType::NoSocio),
+            ];
+        }
+
+        return [
+            'member_quantity' => (int) $this->member_quantity,
+            'companion_quantity' => (int) $this->companion_quantity,
+            'non_member_quantity' => (int) $this->non_member_quantity,
+        ];
+    }
+
+    public function saleQuantitySummary(): ?string
+    {
+        $quantities = $this->saleQuantities();
+
+        return $quantities === null ? null : sprintf('%d / %d / %d', $quantities['member_quantity'], $quantities['companion_quantity'], $quantities['non_member_quantity']);
+    }
+
+    public function saleLines(): array
+    {
+        $quantities = $this->saleQuantities();
+        if ($quantities === null) {
+            return [];
+        }
+        $base = (float) ($this->unit_base_price ?? $this->amount);
+        $lines = [];
+        foreach (['member_quantity' => ['Socio', 0], 'companion_quantity' => ['Acompañante', $this->unit_companion_surcharge ?? $this->surcharge_amount], 'non_member_quantity' => ['No socio', $this->unit_non_member_surcharge ?? $this->surcharge_amount]] as $field => [$label, $extra]) {
+            if ($quantities[$field] > 0) {
+                $price = $this->member_quantity === null ? (float) $this->total_amount : $base + (float) $extra - match ($field) {
+                    'member_quantity' => (float) $this->unit_member_discount,
+                    'companion_quantity' => (float) $this->unit_companion_discount,
+                    default => 0.0,
+                };
+                $lines[] = ['label' => $label, 'quantity' => $quantities[$field], 'price' => $price, 'total' => $quantities[$field] * $price];
+            }
+        }
+
+        return $lines;
     }
 
     protected static function booted(): void
     {
         static::creating(function (self $registration): void {
             $registration->validateRegistrationRules();
-            $registration->fillPricingFromEvent();
+            if (! $registration->isVentaEspecial()) {
+                $registration->forceFill(array_fill_keys([...DirectSaleService::QUANTITIES, 'unit_base_price', 'unit_companion_surcharge', 'unit_non_member_surcharge', 'unit_member_discount', 'unit_companion_discount'], null));
+                $registration->fillPricingFromEvent();
+            } else {
+                $registration->registration_sequence = null;
+                $registration->registration_number = null;
+            }
             $registration->assignEventSequenceAndNumber();
 
             if ($registration->status === RegistrationStatus::Confirmada && ! filled($registration->paid_at)) {
@@ -109,6 +261,9 @@ class Registration extends Model
         });
 
         static::deleting(function (self $registration): void {
+            if ($registration->isVentaEspecial()) {
+                throw ValidationException::withMessages(['status' => 'Cancela la venta para conservar su historial económico.']);
+            }
             $registration->transactions()->delete();
         });
     }
@@ -135,7 +290,7 @@ class Registration extends Model
 
     public function confirm(string $paymentMethod, ?string $notes = null): void
     {
-        if ($this->status === RegistrationStatus::Confirmada && $this->hasIncomeTransactions()) {
+        if ($this->status === RegistrationStatus::Confirmada && ($this->isVentaEspecial() || (float) $this->discount_amount > 0 || $this->hasIncomeTransactions())) {
             return;
         }
 
@@ -163,7 +318,7 @@ class Registration extends Model
             return;
         }
 
-        if ((float) $this->amount + (float) $this->surcharge_amount <= 0) {
+        if ((float) $this->amount + (float) $this->surcharge_amount - (float) $this->discount_amount <= 0) {
             return;
         }
 
@@ -190,7 +345,7 @@ class Registration extends Model
 
         $parentIncome = $this->transactions()->create([
             'type' => TransactionType::Ingreso,
-            'amount' => (float) $this->amount + (float) $this->surcharge_amount,
+            'amount' => (float) $this->amount + (float) $this->surcharge_amount - (float) $this->discount_amount,
             'date' => now()->toDateString(),
             'description' => "Inscripción {$eventName} · {$participant} · {$registrationCode}",
             'source_type' => $isEspecial ? TransactionSourceType::InscripcionEspecial : TransactionSourceType::InscripcionEvento,
@@ -201,7 +356,7 @@ class Registration extends Model
 
         $this->transactions()->create([
             'type' => TransactionType::Ingreso,
-            'amount' => $this->amount,
+            'amount' => (float) $this->amount - (float) $this->discount_amount,
             'date' => now()->toDateString(),
             'description' => "Base {$eventName} · {$participant} · {$registrationCode}",
             'parent_transaction_id' => $parentIncome->id,
@@ -230,8 +385,8 @@ class Registration extends Model
 
     protected function validateRegistrationRules(): void
     {
-        $event = $this->event()->first();
-        $member = $this->member()->first();
+        $event = $this->relationLoaded('event') ? $this->event : $this->event()->first();
+        $member = $event?->event_type === EventType::Venta ? $this->member()->lockForUpdate()->first() : $this->member()->first();
         $registrationType = $this->resolveRegistrationType();
 
         if (! $event || ! $member) {
@@ -252,6 +407,12 @@ class Registration extends Model
             ]);
         }
 
+        if ($event->event_type === EventType::Venta) {
+            DirectSaleService::prepare($this, $event, $member);
+
+            return;
+        }
+
         if ($registrationType === RegistrationType::Socio && $member->member_type !== MemberType::Socio) {
             throw ValidationException::withMessages([
                 'registration_type' => 'El tipo de inscripción Socio requiere un socio.',
@@ -260,7 +421,7 @@ class Registration extends Model
 
         if ($registrationType === RegistrationType::Socio
             && $member->member_type === MemberType::Socio
-            && $member->status === MemberStatus::Pendiente) {
+            && ($member->status === MemberStatus::Pendiente || ((float) $event->member_discount > 0 && $member->status !== MemberStatus::Activo))) {
             throw ValidationException::withMessages([
                 'registration_type' => 'El socio no puede inscribirse como Socio porque no está al corriente de pago de la cuota.',
             ]);
@@ -327,6 +488,10 @@ class Registration extends Model
             ]);
         }
 
+        if ((float) $event->companion_discount > 0 && $sponsor->status !== MemberStatus::Activo) {
+            throw ValidationException::withMessages(['sponsor_member_id' => 'La bonificación de acompañante requiere un socio al corriente de pago.']);
+        }
+
         $companionsCount = static::query()
             ->where('event_id', $this->event_id)
             ->where('sponsor_member_id', $this->sponsor_member_id)
@@ -351,6 +516,13 @@ class Registration extends Model
         }
 
         $pricing = $event->priceFor($registrationType);
+
+        // Discounts are determined by the event, never by submitted form data.
+        $this->discount_amount = $pricing['discount_amount'];
+        if ((float) $event->member_discount > 0 || (float) $event->companion_discount > 0) {
+            $this->amount = $pricing['amount'];
+            $this->surcharge_amount = $pricing['surcharge_amount'];
+        }
 
         if (! filled($this->amount)) {
             $this->amount = $pricing['amount'];
@@ -461,7 +633,7 @@ class Registration extends Model
         }
     }
 
-    protected function isVentaEspecial(): bool
+    public function isVentaEspecial(): bool
     {
         return ($this->event?->event_type ?? EventType::Evento) === EventType::Venta;
     }

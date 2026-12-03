@@ -24,7 +24,7 @@ class EventFactory extends Factory
         return [
             'name' => fake()->sentence(3),
             'description' => fake()->optional()->paragraph(),
-            'event_type' => fake()->randomElement(EventType::cases()),
+            'event_type' => EventType::Evento,
             'status' => EventStatus::Abierto,
             'start_date' => $startDate,
             'end_date' => (clone $startDate)->modify('+2 hours'),
