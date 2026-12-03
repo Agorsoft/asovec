@@ -59,59 +59,69 @@ class EventForm
                             ->default(EventStatus::Abierto)
                             ->live()
                             ->required()
-                            ->columnSpan(1),
+                            ->columnSpan(3),
                         DatePicker::make('start_date')
                             ->label('Inicio')
                             ->displayFormat('d/m/Y')
                             ->required()
-                            ->columnSpan(1),
+                            ->columnSpan(3),
                         DatePicker::make('end_date')
                             ->label('Fin')
                             ->displayFormat('d/m/Y')
                             ->required()
-                            ->columnSpan(1),
+                            ->columnSpan(3),
                         DatePicker::make('registration_deadline')
                             ->label('Fecha límite')
                             ->displayFormat('d/m/Y')
-                            ->columnSpan(1),
+                            ->columnSpan(3),
                         TextInput::make('max_companions_per_member')
-                            ->label('Nº acompañantes')
+                            ->label('Nº Acomp.')
                             ->visible(fn (Get $get): bool => ! self::isSale($get))
                             ->numeric()
                             ->default(0)
                             ->minValue(0)
                             ->live()
-                            ->columnSpan(1),
+                            ->columnSpan(2),
                         TextInput::make('max_member_units')
-                            ->label('Máx. unidades socio')
+                            ->label('Máx. Uds. Socio')
+                            ->inlineLabel()
+                            ->extraFieldWrapperAttributes([
+                                'class' => 'wide-inline-label',
+                                ])
                             ->integer()
                             ->minValue(0)
                             ->default(1)
                             ->required()
                             ->visible(fn (Get $get): bool => self::isSale($get))
-                            ->helperText('Por socio y campaña')
-                            ->columnSpan(1),
+                            ->columnSpan(4),
                         TextInput::make('max_companion_units')
-                            ->label('Máx. unidades acompañante')
+                            ->label('Máx. Uds. Acomp.')
+                            ->inlineLabel()
+                            ->extraFieldWrapperAttributes([
+                                'class' => 'wide-inline-label',
+                                ])
                             ->integer()
                             ->minValue(0)
                             ->default(1)
                             ->required()
                             ->live()
                             ->visible(fn (Get $get): bool => self::isSale($get))
-                            ->helperText('Por socio y campaña')
-                            ->columnSpan(1),
+                            ->columnSpan(4),
                         TextInput::make('base_price')
-                            ->label('Precio base')
+                            ->label('Precio Base')
+                            ->inlineLabel(fn (Get $get): bool => self::isSale($get))
+                            ->extraFieldWrapperAttributes([
+                                'class' => 'equal-inline-label',
+                                ])
                             ->live(debounce: 250)
                             ->numeric()
                             ->minValue(0)
                             ->required()
                             ->default(0)
                             ->prefix('EUR')
-                            ->columnSpan(1),
+                            ->columnSpan(fn (Get $get): int => self::isSale($get) ? 4 : 2),
                         TextInput::make('member_discount')
-                            ->label('Bonificación socio')
+                            ->label('Bonif. Socio')
                             ->live(debounce: 250)
                             ->numeric()
                             ->minValue(0)
@@ -119,9 +129,9 @@ class EventForm
                             ->required()
                             ->default(0)
                             ->prefix('EUR')
-                            ->columnSpan(1),
+                            ->columnSpan(fn (Get $get): int => self::isSale($get) ? 3 : 2),
                         TextInput::make('companion_discount')
-                            ->label('Bonificación acompañante')
+                            ->label('Bonif. Acomp.')
                             ->live(debounce: 250)
                             ->numeric()
                             ->minValue(0)
@@ -129,9 +139,9 @@ class EventForm
                             ->required()
                             ->default(0)
                             ->prefix('EUR')
-                            ->columnSpan(1),
+                            ->columnSpan(fn (Get $get): int => self::isSale($get) ? 3 : 2),
                         TextInput::make('companion_surcharge')
-                            ->label('Recargo acompañante')
+                            ->label('Rec. Acomp.')
                             ->live(debounce: 250)
                             ->numeric()
                             ->minValue(0)
@@ -139,16 +149,16 @@ class EventForm
                             ->default(0)
                             ->readOnly(fn (Get $get): bool => (int) ($get(self::isSale($get) ? 'max_companion_units' : 'max_companions_per_member') ?? 0) === 0)
                             ->prefix('EUR')
-                            ->columnSpan(1),
+                            ->columnSpan(fn (Get $get): int => self::isSale($get) ? 3 : 2),
                         TextInput::make('non_member_surcharge')
-                            ->label('Recargo No Socio')
+                            ->label('Rec. No Socio')
                             ->live(debounce: 250)
                             ->numeric()
                             ->minValue(0)
                             ->required()
                             ->default(0)
                             ->prefix('EUR')
-                            ->columnSpan(1),
+                            ->columnSpan(fn (Get $get): int => self::isSale($get) ? 3 : 2),
                         TextEntry::make('tariff_preview')
                             ->label('Precios resultantes por tarifa')
                             ->state(function (Get $get): string {
@@ -163,7 +173,7 @@ class EventForm
                             ->columnSpanFull(),
                     ])
                     ->columnSpan(2)
-                    ->columns(4),
+                    ->columns(12),
                 Section::make('Notas')
                     ->schema([
                         Textarea::make('notes')

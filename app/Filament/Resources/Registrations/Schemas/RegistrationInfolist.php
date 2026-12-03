@@ -27,6 +27,7 @@ class RegistrationInfolist
                         TextEntry::make('registration_sequence')
                             ->label('Secuencia')
                             ->placeholder('—')
+                            ->visible(false)
                             ->columnSpan(1),
                         TextEntry::make('amount')
                             ->label('Importe base')
@@ -44,7 +45,7 @@ class RegistrationInfolist
                             ->label('Importe total')
                             ->state(fn (Registration $record): string => $record->total_amount)
                             ->money('EUR')
-                            ->columnSpan(2),
+                            ->columnSpan(3),
                     ])
                     ->columnSpan(1)
                     ->columns(9),

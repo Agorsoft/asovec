@@ -43,50 +43,97 @@ class EventInfolist
                     ->schema([
                         TextEntry::make('status')
                             ->label('Estado')
+                            ->extraEntryWrapperAttributes([
+                                'class' => 'bordered-entry',
+                                ])
                             ->badge()
                             ->color(fn (EventStatus $state): string => $state->color())
-                            ->columnSpan(1),
+                            ->columnSpan(3),
                         TextEntry::make('start_date')
                             ->label('Inicio')
+                            ->extraEntryWrapperAttributes([
+                                'class' => 'bordered-entry',
+                                ])
                             ->date('d/m/Y')
-                            ->columnSpan(1),
+                            ->columnSpan(3),
                         TextEntry::make('end_date')
                             ->label('Fin')
+                            ->extraEntryWrapperAttributes([
+                                'class' => 'bordered-entry',
+                                ])
                             ->date('d/m/Y')
                             ->placeholder('—')
-                            ->columnSpan(1),
+                            ->columnSpan(3),
                         TextEntry::make('registration_deadline')
                             ->label('Límite inscripción')
+                            ->extraEntryWrapperAttributes([
+                                'class' => 'bordered-entry',
+                                ])
                             ->date('d/m/Y')
                             ->placeholder('—')
-                            ->columnSpan(1),
+                            ->columnSpan(3),
                         TextEntry::make('max_companions_per_member')
-                            ->label('Máx. acompañantes')
+                            ->label('Nº Acomp.')
+                            ->extraEntryWrapperAttributes([
+                                'class' => 'bordered-entry',
+                                ])
                             ->visible(fn (Event $record): bool => $record->event_type !== EventType::Venta)
-                            ->columnSpan(1),
+                            ->columnSpan(2),
                         TextEntry::make('max_member_units')
-                            ->label('Máx. unidades socio')
-                            ->visible(fn (Event $record): bool => $record->event_type === EventType::Venta),
+                            ->label('Máx. Uds. Socio')
+                            ->inlineLabel()
+                            ->extraEntryWrapperAttributes([
+                                'class' => 'wide-inline-label bordered-entry',
+                                ])
+                            ->visible(fn (Event $record): bool => $record->event_type === EventType::Venta)
+                            ->columnSpan(4),
                         TextEntry::make('max_companion_units')
-                            ->label('Máx. unidades acompañante')
-                            ->visible(fn (Event $record): bool => $record->event_type === EventType::Venta),
+                            ->label('Máx. Uds. Acomp.')
+                            ->inlineLabel()
+                            ->extraEntryWrapperAttributes([
+                                'class' => 'wide-inline-label bordered-entry',
+                                ])
+                            ->visible(fn (Event $record): bool => $record->event_type === EventType::Venta)
+                            ->columnSpan(4),
                         TextEntry::make('base_price')
                             ->label('Precio base')
+                            ->inlineLabel(fn (Event $record): bool => $record->event_type === EventType::Venta)
+                            ->extraEntryWrapperAttributes([
+                                'class' => 'equal-inline-label bordered-entry',
+                                ])
                             ->money('EUR')
-                            ->columnSpan(1),
-                        TextEntry::make('member_discount')->label('Bonificación socio')->money('EUR'),
-                        TextEntry::make('companion_discount')->label('Bonificación acompañante')->money('EUR'),
+                            ->columnSpan(fn (Event $record): int => $record->event_type === EventType::Venta ? 4 : 2),
+                        TextEntry::make('member_discount')
+                            ->label('Bonif. Socio')
+                            ->extraEntryWrapperAttributes([
+                                'class' => 'bordered-entry',
+                                ])
+                            ->money('EUR')
+                            ->columnSpan(fn (Event $record): int => $record->event_type === EventType::Venta ? 3 : 2),
+                        TextEntry::make('companion_discount')
+                            ->label('Bonif. Acomp.')
+                            ->extraEntryWrapperAttributes([
+                                'class' => 'bordered-entry',
+                                ])
+                            ->money('EUR')
+                            ->columnSpan(fn (Event $record): int => $record->event_type === EventType::Venta ? 3 : 2),
                         TextEntry::make('companion_surcharge')
-                            ->label('Recargo acompañante')
+                            ->label('Rec. Acomp.')
+                            ->extraEntryWrapperAttributes([
+                                'class' => 'bordered-entry',
+                                ])
                             ->money('EUR')
-                            ->columnSpan(1),
+                            ->columnSpan(fn (Event $record): int => $record->event_type === EventType::Venta ? 3 : 2),
                         TextEntry::make('non_member_surcharge')
-                            ->label('Recargo no socio')
+                            ->label('Rec. No Socio')
+                            ->extraEntryWrapperAttributes([
+                                'class' => 'bordered-entry',
+                                ])
                             ->money('EUR')
-                            ->columnSpan(1),
+                            ->columnSpan(fn (Event $record): int => $record->event_type === EventType::Venta ? 3 : 2),
                     ])
                     ->columnSpan(2)
-                    ->columns(4),
+                    ->columns(12),
                 Section::make('Bonificaciones concedidas')
                     ->schema([
                         TextEntry::make('confirmed_discounts')->label('Inscripciones confirmadas')->money('EUR')

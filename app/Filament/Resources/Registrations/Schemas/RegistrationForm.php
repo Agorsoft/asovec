@@ -85,7 +85,7 @@ class RegistrationForm
                                 $event = self::currentEvent($get);
 
                                 return $event ? sprintf(
-                                    'Base: %s € · Bonif. socio: %s € · Bonif. acompañante: %s € · Recargo acompañante: %s € · Recargo no socio: %s €',
+                                    'Base: %s € || Bonif. socio: %s € || Bonif. acompañante: %s € || Recargo acompañante: %s € || Recargo no socio: %s €',
                                     number_format((float) $event->base_price, 2, ',', '.'),
                                     number_format((float) $event->member_discount, 2, ',', '.'),
                                     number_format((float) $event->companion_discount, 2, ',', '.'),
@@ -101,6 +101,7 @@ class RegistrationForm
                             ->dehydrated(false)
                             ->placeholder('Se asigna al guardar')
                             ->numeric()
+                            ->visible(false)
                             ->columnSpan(1),
                         TextInput::make('amount')
                             ->dehydrated(fn (?Registration $record): bool => ! ($record?->isVentaEspecial() ?? false))
@@ -140,7 +141,7 @@ class RegistrationForm
                             ->readOnly()
                             ->dehydrated(false)
                             ->prefix('EUR')
-                            ->columnSpan(2),
+                            ->columnSpan(3),
                     ])
                     ->columnSpan(1)
                     ->columns(9),

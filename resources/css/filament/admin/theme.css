@@ -33,7 +33,16 @@
     height:auto !important;
   }
 }
-
+.fi-in-entry.bordered-entry {
+    background-color: #f5f5f5;
+    border: 1px solid #e0e0e0;
+    border-radius: 8px;
+    padding: 5px;
+}
+.dark .fi-in-entry.bordered-entry {
+    background-color: #27272a;
+    border-color: #3f3f46;
+}
 /* Sidebar */
 .fi-sidebar-nav {
     @apply bg-gray-200 border-r border-gray-300;
@@ -43,4 +52,26 @@
 [data-field-wrapper] [data-validation-error],
 .fi-fo-file-upload-error-message {
   display: none !important;
+}
+@media (min-width: 640px) {
+    .fi-fo-field.fi-fo-field-has-inline-label.wide-inline-label,
+    .fi-in-entry.fi-in-entry-has-inline-label.wide-inline-label {
+        grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    }
+
+    .wide-inline-label > .fi-fo-field-content-col,
+    .wide-inline-label > .fi-in-entry-content-col {
+        grid-column: span 1 / span 1;
+    }
+}
+@media (min-width: 640px) {
+    .fi-fo-field.fi-fo-field-has-inline-label.equal-inline-label,
+    .fi-in-entry.fi-in-entry-has-inline-label.equal-inline-label {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+
+    .equal-inline-label > .fi-fo-field-content-col,
+    .equal-inline-label > .fi-in-entry-content-col {
+        grid-column: span 1 / span 1;
+    }
 }
