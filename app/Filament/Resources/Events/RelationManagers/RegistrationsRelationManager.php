@@ -193,6 +193,7 @@ class RegistrationsRelationManager extends RelationManager
                     }),
             ])
             ->deferFilters(false)
+            ->summaries(pageCondition: false, allTableCondition: true)
             ->recordActions([
                 ViewAction::make(),
                 EditAction::make()->url(fn (Registration $record): ?string => $record->isVentaEspecial() ? RegistrationResource::getUrl('edit', ['record' => $record]) : null)

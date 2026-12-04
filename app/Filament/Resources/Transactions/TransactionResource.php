@@ -50,6 +50,11 @@ class TransactionResource extends Resource
         return TransactionsTable::configure($table);
     }
 
+    public static function getWidgets(): array
+    {
+        return [Widgets\TransactionTotals::class];
+    }
+
     public static function getRelations(): array
     {
         return [

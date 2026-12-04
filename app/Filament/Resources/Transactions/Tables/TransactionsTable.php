@@ -19,9 +19,6 @@ use Filament\Forms\Components\DatePicker;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Tables\Filters\SelectFilter;
-use Filament\Tables\Columns\Summarizers\Sum;
-use Filament\Tables\Columns\Summarizers\Summarizer;
-use Illuminate\Database\Query\Builder as QueryBuilder;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Table;
@@ -141,12 +138,6 @@ class TransactionsTable
                 TextColumn::make('amount')
                     ->label('Importe')
                     ->money('EUR', locale: 'es_ES')
-                    ->summarize([
-                        Sum::make()->label('Ingresos')->query(fn (QueryBuilder $query) => $query->where('type', TransactionType::Ingreso->value))->money('EUR', locale: 'es_ES'),
-                        Sum::make()->label('Gastos')->query(fn (QueryBuilder $query) => $query->where('type', TransactionType::Gasto->value))->money('EUR', locale: 'es_ES'),
-                        Summarizer::make()->label('Saldo neto')->using(fn (QueryBuilder $query): float => (float) $query
-                            ->select([])->selectRaw('COALESCE(SUM(CASE WHEN type = ? THEN amount WHEN type = ? THEN -amount ELSE 0 END), 0) as aggregate', [TransactionType::Ingreso->value, TransactionType::Gasto->value])->value('aggregate'))->money('EUR', locale: 'es_ES'),
-                    ])
                     ->sortable(),
                 TextColumn::make('source_label')
                     ->label('Origen')
