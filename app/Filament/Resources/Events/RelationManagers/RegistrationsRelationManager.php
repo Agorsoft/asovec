@@ -8,6 +8,8 @@ use App\Filament\Resources\Registrations\RegistrationResource;
 use App\Enums\RegistrationType;
 use App\Models\Registration;
 use Filament\Actions\BulkActionGroup;
+use Filament\Actions\Action;
+use App\Services\EventRegistrationCsv;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
@@ -17,7 +19,12 @@ use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
-use Filament\Tables\Filters\SelectFilter;
+use Filament\Tables\Filters\Filter;
+use Filament\Forms\Components\Select;
+use Filament\Tables\Columns\Summarizers\Sum;
+use Filament\Tables\Columns\Summarizers\Summarizer;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Filament\Tables\Table;
 
 class RegistrationsRelationManager extends RelationManager
@@ -101,6 +108,15 @@ class RegistrationsRelationManager extends RelationManager
     {
         return $table
             ->recordTitleAttribute('registration_number')
+            ->headerActions([
+                Action::make('exportFilteredRegistrations')
+                    ->label('Exportar listado filtrado')
+                    ->icon('heroicon-o-arrow-down-tray')
+                    ->action(fn () => EventRegistrationCsv::download(
+                        $this->getOwnerRecord(),
+                        $this->getTableQueryForExport()->with(['member', 'sponsorMember'])->get(),
+                    )),
+            ])
             ->columns([
                 TextColumn::make('registration_number')
                     ->label('Nº inscripción')
@@ -112,37 +128,71 @@ class RegistrationsRelationManager extends RelationManager
                 TextColumn::make('registration_type')
                     ->label('Tipo')
                     ->badge(),
-                TextColumn::make('sale_quantities')
-                    ->label('Ud. S / A / NS')
+                TextColumn::make('member_quantity')
+                    ->label('Ud. socio')
                     ->visible(fn (): bool => $this->getOwnerRecord()->event_type === EventType::Venta)
-                    ->state(fn (Registration $record): ?string => $record->saleQuantitySummary())
-                    ->placeholder('—')
-                    ->tooltip('Unidades: socio / acompañante / no socio'),
+                    ->state(fn (Registration $record): int => $record->saleQuantities()['member_quantity'] ?? 0)
+                    ->summarize(Summarizer::make()->using(fn (QueryBuilder $query): int => (int) $query
+                        ->select([])->selectRaw('COALESCE(SUM(CASE WHEN member_quantity IS NULL THEN CASE WHEN registration_type = ? THEN 1 ELSE 0 END ELSE COALESCE(member_quantity, 0) END), 0) as aggregate', [RegistrationType::Socio->value])->value('aggregate'))),
+                TextColumn::make('companion_quantity')
+                    ->label('Ud. acomp.')
+                    ->visible(fn (): bool => $this->getOwnerRecord()->event_type === EventType::Venta)
+                    ->state(fn (Registration $record): int => $record->saleQuantities()['companion_quantity'] ?? 0)
+                    ->summarize(Summarizer::make()->using(fn (QueryBuilder $query): int => (int) $query
+                        ->select([])->selectRaw('COALESCE(SUM(CASE WHEN member_quantity IS NULL THEN CASE WHEN registration_type = ? THEN 1 ELSE 0 END ELSE COALESCE(companion_quantity, 0) END), 0) as aggregate', [RegistrationType::Acompanante->value])->value('aggregate'))),
+                TextColumn::make('non_member_quantity')
+                    ->label('Ud. no socio')
+                    ->visible(fn (): bool => $this->getOwnerRecord()->event_type === EventType::Venta)
+                    ->state(fn (Registration $record): int => $record->saleQuantities()['non_member_quantity'] ?? 0)
+                    ->summarize(Summarizer::make()->using(fn (QueryBuilder $query): int => (int) $query
+                        ->select([])->selectRaw('COALESCE(SUM(CASE WHEN member_quantity IS NULL THEN CASE WHEN registration_type = ? THEN 1 ELSE 0 END ELSE COALESCE(non_member_quantity, 0) END), 0) as aggregate', [RegistrationType::NoSocio->value])->value('aggregate'))),
                 TextColumn::make('status')
                     ->label('Estado')
                     ->badge()
                     ->color(fn (RegistrationStatus $state): string => $state->color()),
                 TextColumn::make('amount')
                     ->label('Base')
-                    ->money('EUR'),
+                    ->money('EUR')
+                    ->summarize(Sum::make()->money('EUR', locale: 'es_ES')),
                 TextColumn::make('surcharge_amount')
                     ->label('Recargo')
-                    ->money('EUR'),
+                    ->money('EUR')
+                    ->summarize(Sum::make()->money('EUR', locale: 'es_ES')),
                 TextColumn::make('discount_amount')
                     ->label('Bonificación')
-                    ->money('EUR'),
+                    ->money('EUR')
+                    ->summarize(Sum::make()->money('EUR', locale: 'es_ES')),
                 TextColumn::make('total_amount')
                     ->label('Total')
-                    ->money('EUR'),
+                    ->money('EUR')
+                    ->summarize(Summarizer::make()->using(fn (QueryBuilder $query): float => (float) $query
+                        ->select([])->selectRaw('COALESCE(SUM(amount + surcharge_amount - COALESCE(discount_amount, 0)), 0) as aggregate')->value('aggregate'))->money('EUR', locale: 'es_ES')),
                 TextColumn::make('paid_at')
                     ->label('Pagada')
                     ->dateTime('d/m/Y H:i')
                     ->placeholder('—'),
             ])
             ->filters([
-                SelectFilter::make('status')
-                    ->options(RegistrationStatus::class),
+                Filter::make('status')
+                    ->label('Estado')
+                    ->schema([
+                        Select::make('scope')->label('Estado')->options([
+                            'active' => 'Activas (sin canceladas)',
+                            'pending' => 'Pendientes',
+                            'confirmed' => 'Confirmadas',
+                            'cancelled' => 'Canceladas',
+                            'all' => 'Todas',
+                        ])->default('active')->selectablePlaceholder(false),
+                    ])
+                    ->query(fn (Builder $query, array $data): Builder => match ($data['scope'] ?? 'active') {
+                        'all' => $query,
+                        'pending' => $query->where('status', RegistrationStatus::Pendiente->value),
+                        'confirmed' => $query->where('status', RegistrationStatus::Confirmada->value),
+                        'cancelled' => $query->where('status', RegistrationStatus::Cancelada->value),
+                        default => $query->where('status', '!=', RegistrationStatus::Cancelada->value),
+                    }),
             ])
+            ->deferFilters(false)
             ->recordActions([
                 ViewAction::make(),
                 EditAction::make()->url(fn (Registration $record): ?string => $record->isVentaEspecial() ? RegistrationResource::getUrl('edit', ['record' => $record]) : null)
