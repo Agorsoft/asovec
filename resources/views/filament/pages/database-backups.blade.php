@@ -23,7 +23,7 @@
                     <strong>{{ $backup['name'] }}</strong><br>
                     {{ \Illuminate\Support\Carbon::createFromTimestamp($backup['date'], config('app.timezone'))->format('d/m/Y H:i:s') }} · {{ number_format($backup['bytes'] / 1024, 1, ',', '.') }} KB
                 </div>
-                <x-filament::button tag="a" :href="route('asovec.backups.download', ['name' => $backup['name']])" color="gray">Descargar</x-filament::button>
+                <x-filament::button tag="a" :href="route('asovec.backups.download', ['name' => substr($backup['name'], 0, -4)])" color="gray">Descargar</x-filament::button>
                 @if ($backup['manifest'])
                     <x-filament::button tag="a" :href="route('asovec.backups.download', ['name' => $backup['name'].'.json'])" color="gray">Manifiesto</x-filament::button>
                     <x-filament::button color="gray" wire:click="verifyBackup('{{ $backup['name'] }}')" wire:loading.attr="disabled" wire:target="createBackup,deleteBackup,verifyBackup">Verificar</x-filament::button>

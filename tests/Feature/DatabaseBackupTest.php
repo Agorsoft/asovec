@@ -35,7 +35,7 @@ it('lists only finished backups and rejects traversal and symlinks', function ()
 it('requires administrator access to download or manage backups', function () {
     $name = 'asovec-20261203-120000-0123456789abcdef.sql';
     file_put_contents(app(DatabaseBackup::class)->directory().'/'.$name, 'SELECT 1;');
-    $url = route('asovec.backups.download', ['name' => $name]);
+    $url = route('asovec.backups.download', ['name' => substr($name, 0, -4)]);
     $this->get($url)->assertRedirect();
     $this->actingAs(User::factory()->create(['is_admin' => false]));
     expect(DatabaseBackupsPage::canAccess())->toBeFalse();
@@ -43,6 +43,8 @@ it('requires administrator access to download or manage backups', function () {
     $this->actingAs(User::factory()->create(['is_admin' => true]));
     expect(DatabaseBackupsPage::canAccess())->toBeTrue();
     $this->get($url)->assertOk()->assertDownload($name);
+    $this->get(route('asovec.backups.download', ['name' => $name]))->assertOk()->assertDownload($name);
+    $this->get(route('asovec.backups.download', ['name' => 'invalid']))->assertNotFound();
     $this->get(route('asovec.backups.download', ['name' => 'invalid.sql']))->assertNotFound();
 });
 

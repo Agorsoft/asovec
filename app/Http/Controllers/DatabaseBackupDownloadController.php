@@ -10,6 +10,10 @@ final class DatabaseBackupDownloadController
     public function __invoke(string $name, DatabaseBackup $backups)
     {
         abort_unless(Auth::user()?->is_admin ?? false, 403);
+        // Use an extensionless URL for SQL downloads; keep legacy links compatible.
+        if (preg_match('/\Aasovec-[0-9]{8}-[0-9]{6}-[a-f0-9]{16}\z/', $name) === 1) {
+            $name .= '.sql';
+        }
         $manifest = str_ends_with($name, '.sql.json');
         $path = $backups->path($manifest ? substr($name, 0, -5) : $name);
         if ($manifest && $path !== null) {
