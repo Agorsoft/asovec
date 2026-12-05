@@ -44,6 +44,8 @@ Route::get('/', function () {
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::view('dashboard', 'dashboard')->name('dashboard');
+    Route::post('asovec/restauracion/iniciar', \App\Http\Controllers\DatabaseRestoreStartController::class)
+        ->middleware('throttle:5,1')->name('asovec.restore.start');
     Route::get('asovec/copias/{name}', \App\Http\Controllers\DatabaseBackupDownloadController::class)
         ->name('asovec.backups.download');
     Route::get('socios/{member}/consentimiento', [ConsentSheetController::class, 'show'])

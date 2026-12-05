@@ -27,11 +27,17 @@ final class DatabaseRestore
         $path = $this->backups->path($name);
         if ($path === null) throw new BackupSafetyException('Copia inexistente o nombre inválido.');
         $data = DatabaseBackupManifest::read($path);
-        if (($data['app_version'] ?? null) !== AppVersion::installed() || ($data['driver'] ?? null) !== $target->driver || ($data['target_sha256'] ?? null) !== $target->fingerprint || ($data['supported'] ?? false) !== true) {
+        if (! self::compatibleVersion($data['app_version'] ?? null, AppVersion::installed()) || ($data['driver'] ?? null) !== $target->driver || ($data['target_sha256'] ?? null) !== $target->fingerprint || ($data['supported'] ?? false) !== true) {
             throw new BackupSafetyException('Copia incompatible: versión, instalación, servidor o estructura no admitidos.');
         }
         if ($compareSchema) $this->assertSchema($target, $data);
         return [$data, DatabaseBackupManifest::verifiedInput($path, $data)];
+    }
+
+    /** Explicitly allow the 1.5.0 -> 1.5.1 patch, with the same signed schema/migrations/target checks. */
+    public static function compatibleVersion(?string $backup, ?string $installed): bool
+    {
+        return $backup !== null && ($backup === $installed || ($backup === '1.5.0' && $installed === '1.5.1'));
     }
 
     private function assertSchema(DatabaseNativeConnection $target, array $data): void
@@ -106,10 +112,10 @@ final class DatabaseRestore
         $this->assertSchema($fresh, $data);
     }
 
-    public function restore(string $name, string $confirmation): array
+    public function restore(string $name, string $confirmation, ?callable $progress = null, ?callable $afterImport = null): array
     {
         $this->requireMaintenance();
-        return $this->backups->exclusive(function ($create) use ($name, $confirmation): array {
+        return $this->backups->exclusive(function ($create) use ($name, $confirmation, $progress, $afterImport): array {
             if ($this->backups->hasPendingRestore()) throw new BackupSafetyException('Hay una restauración sin finalizar. Utilice --recover.');
             $target = new DatabaseNativeConnection();
             $this->confirm($target, $confirmation);
@@ -118,15 +124,26 @@ final class DatabaseRestore
             $priorInput = null;
             try {
                 // The lock is already held, so create the mandatory backup without reacquiring it.
+                $this->reportProgress($progress, 'backing_up');
                 $prior = $create(3000);
                 [$priorData, $priorInput] = $this->inspect($prior, $target);
                 $entry = ['id' => bin2hex(random_bytes(16)), 'started_at' => gmdate(DATE_ATOM), 'selected' => $name, 'prior' => $prior, 'target_sha256' => $target->fingerprint, 'status' => 'running'];
                 $this->savePending($entry);
                 try {
+                    $this->reportProgress($progress, 'importing');
                     $this->import($target, $data, $input);
+                    if ($afterImport !== null) {
+                        $this->reportProgress($progress, 'verifying');
+                        $afterImport();
+                    }
                 } catch (\Throwable) {
                     try {
+                        $this->reportProgress($progress, 'recovering');
                         $this->import($target, $priorData, $priorInput);
+                        if ($afterImport !== null) {
+                            $this->reportProgress($progress, 'verifying');
+                            $afterImport();
+                        }
                     } catch (\Throwable) {
                         throw new BackupSafetyException('Restauración y recuperación automática fallidas. Mantenga el mantenimiento. Ejecute --recover tras resolver la causa. Copia previa: '.$prior);
                     }
@@ -138,6 +155,12 @@ final class DatabaseRestore
                 if (is_resource($priorInput)) fclose($priorInput);
             }
         }, true);
+    }
+
+    private function reportProgress(?callable $progress, string $phase): void
+    {
+        // A failed progress write must never interrupt the import or the recovery path.
+        try { if ($progress !== null) $progress($phase); } catch (\Throwable) {}
     }
 
     public function recover(string $confirmation): array

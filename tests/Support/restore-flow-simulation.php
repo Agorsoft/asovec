@@ -5,6 +5,20 @@ namespace Illuminate\Support\Facades {
     class DB {
         public static function connection() { return new \FakeConnection; }
         public static function purge() {}
+        public static function transaction($fn) { return $fn(); }
+        public static function table($name) { return new class($name) {
+            public function __construct(private string $name) {}
+            public function exists() { return $this->name === 'jobs' && $GLOBALS['jobs']; }
+            public function delete() { if ($this->name === 'sessions') $GLOBALS['sessions_cleared']++; }
+            public function update($data) { if ($this->name === 'users' && array_key_exists('remember_token',$data)) $GLOBALS['tokens_cleared']++; }
+        }; }
+    }
+    class Schema {
+        public static function hasTable($table) { return true; }
+        public static function hasColumn($table,$column) { return true; }
+    }
+    class Artisan {
+        public static function call($command) { if ($command==='down') $GLOBALS['down']=true; elseif ($command==='up') $GLOBALS['down']=false; else throw new \Exception('Unexpected command'); return 0; }
     }
 }
 namespace Symfony\Component\Process {
@@ -14,17 +28,19 @@ namespace Symfony\Component\Process {
         private string $output='';
         private bool $success=true;
         public function __construct(private array $args, ...$rest) {}
-        public function setTimeout($t) {}
+        public function setTimeout($t) {return $this;}
         public function setInput($in) {$this->input=$in;}
         public function run($cb=null) {
-            if (in_array('--version',$this->args,true)) $this->output='mysqldump MySQL 8.4';
+            if (in_array('-r',$this->args,true)) $this->output='cli|'.PHP_MAJOR_VERSION.'.'.PHP_MINOR_VERSION;
+            elseif ($this->args[0]==='/bin/sh') $this->output=''; // simulate detached launch; run() is invoked explicitly below
+            elseif (in_array('--version',$this->args,true)) $this->output='mysqldump MySQL 8.4';
             elseif (str_contains(implode(' ',$this->args),'--execute=')) $this->output=json_encode($GLOBALS['identity']);
             elseif (basename($this->args[0])==='mysqldump') $this->output="FAKE_STATE:".$GLOBALS['state'];
             else {
                 ++$GLOBALS['imports'];
                 $sql=stream_get_contents($this->input);
                 if ($GLOBALS['failImports']>0) {--$GLOBALS['failImports'];$GLOBALS['state']='partial';$this->success=false;}
-                else $GLOBALS['state']=substr($sql,strlen('FAKE_STATE:'));
+                else {$GLOBALS['state']=substr($sql,strlen('FAKE_STATE:'));$GLOBALS['jobs']=$GLOBALS['state']==='old with jobs';}
             }
             if ($cb && $this->output!=='') $cb(self::OUT,$this->output);
             return $this->success?0:1;
@@ -41,8 +57,8 @@ namespace {
     $GLOBALS['storage']=sys_get_temp_dir().'/asovec-harness-'.bin2hex(random_bytes(6));
     mkdir($GLOBALS['storage'],0700);
     $GLOBALS['identity']=['isolated_test','localhost',3306,'8.4.2','tester@localhost',1,'/tmp/test.sock'];
-    $GLOBALS['state']='original';$GLOBALS['failImports']=0;$GLOBALS['imports']=0;$GLOBALS['down']=false;
-    function config($k,$d=null){return match($k){'app.key'=>'test-key','app.maintenance.driver'=>'file','updates.mysqldump_binary'=>$GLOBALS['storage'].'/mysqldump','updates.mysql_binary'=>$GLOBALS['storage'].'/mysql',default=>$d};}
+    $GLOBALS['state']='original';$GLOBALS['failImports']=0;$GLOBALS['imports']=0;$GLOBALS['down']=false;$GLOBALS['jobs']=false;$GLOBALS['sessions_cleared']=0;$GLOBALS['tokens_cleared']=0;
+    function config($k,$d=null){return match($k){'app.key'=>'test-key','app.maintenance.driver'=>'file','session.driver'=>'database','session.table'=>'sessions','database.default'=>'mysql','queue.default'=>'sync','updates.php_binary'=>PHP_BINARY,'updates.mysqldump_binary'=>$GLOBALS['storage'].'/mysqldump','updates.mysql_binary'=>$GLOBALS['storage'].'/mysql',default=>$d};}
     function storage_path($p){return $GLOBALS['storage'].'/'.$p;}
     function base_path($p=''){return dirname(__DIR__, 2).($p?'/'.$p:'');}
     function app(){return new class {function isDownForMaintenance(){return $GLOBALS['down'];}};}
@@ -53,7 +69,7 @@ namespace {
         function select($sql,$args=[]){return [(object)['name'=>'migrations','type'=>'BASE TABLE','engine'=>'InnoDB']];}
         function table($t){return new class {function orderBy($k){return $this;}function get(){return $this;}function all(){return [(object)['id'=>1,'migration'=>'test','batch'=>1]];}};}
     }
-    foreach(['BackupSafetyException','DatabaseBackupBinary','AppVersion','DatabaseNativeConnection','DatabaseBackupManifest','DatabaseBackup','DatabaseRestore'] as $name)require base_path('app/Services/'.$name.'.php');
+    foreach(['BackupSafetyException','DatabaseBackupBinary','AppVersion','DatabaseNativeConnection','DatabaseBackupManifest','DatabaseBackup','WebRestoreGate','DatabaseRestore','WebDatabaseRestore'] as $name)require base_path('app/Services/'.$name.'.php');
     foreach(['mysql','mysqldump'] as $file){file_put_contents($GLOBALS['storage'].'/'.$file,'');chmod($GLOBALS['storage'].'/'.$file,0700);}
     function check($condition,$name){if(!$condition)throw new \Exception('FAIL '.$name);echo "OK $name\n";}
     function reject($fn,$name){try{$fn();}catch(\App\Services\BackupSafetyException $e){echo "OK $name: {$e->getMessage()}\n";return;}throw new \Exception('FAIL '.$name);}
@@ -72,6 +88,54 @@ namespace {
     reject(fn()=>$b->create(),'pending blocks new backup');reject(fn()=>$b->delete($name),'pending blocks deletion');
     $result=$r->recover('RESTAURAR isolated_test');check($result['status']==='recovered'&&$GLOBALS['state']==='before interruption'&&!$b->hasPendingRestore(),'explicit recovery');
     check($GLOBALS['down'],'maintenance stays enabled');
+
+    // Web flow: simulated detached child, no real HTTP, database or native SQL client.
+    $GLOBALS['down']=false;
+    $web=new \App\Services\WebDatabaseRestore($r,$b);
+    $gate=\App\Services\WebRestoreGate::class;
+    $manifest=\App\Services\DatabaseBackupManifest::class;
+    $restoreClass=\App\Services\DatabaseRestore::class;
+    check($restoreClass::compatibleVersion('1.5.0','1.5.1') && ! $restoreClass::compatibleVersion('1.4.0','1.5.1') && ! $restoreClass::compatibleVersion('1.5.1','1.5.0'),'explicit patch compatibility only');
+    // Seal a real simulated 1.5.0 manifest with same target and schema, without changing SQL.
+    $data=$manifest::read($path);$data['app_version']='1.5.0';$data['hmac']=$manifest::sign($data,$manifest::key());$manifest::write($path.'.json',$data);
+    $r->check($name);check(true,'signed 1.5.0 backup accepted on 1.5.1');
+    reject(fn()=>$web->queue($name,'wrong'),'web rejects wrong destination');
+    $GLOBALS['jobs']=true;reject(fn()=>$web->queue($name,'RESTAURAR isolated_test'),'web rejects pending jobs');$GLOBALS['jobs']=false;
+    $http=$gate::lock('http',LOCK_SH);check(is_resource($http),'HTTP holds shared lock');
+    $token=$web->queue($name,'RESTAURAR isolated_test');$id=explode('.',$token)[0];
+    check($gate::active() && $web::status($token)['phase']==='queued','private queue and status created');
+    check($web::status($id.'.'.str_repeat('0',64))===null,'wrong status capability rejected');
+    check($gate::lock('http',LOCK_EX)===null,'worker cannot enter during active HTTP request');
+    reject(fn()=>$gate::writer(fn()=>null),'scheduled writer blocked');
+    reject(fn()=>$web->queue($name,'RESTAURAR isolated_test'),'duplicate web request blocked');
+    reject(fn()=>$b->create(),'new manual backup blocked during web restore');
+    reject(fn()=>$b->delete($name),'delete blocked during web restore');
+    $gate::unlock($http);
+    $GLOBALS['state']='newer web';
+    check($web->run($id)===0 && $GLOBALS['state']==='original' && !$GLOBALS['down'] && !$gate::active() && $web::status($token)['phase']==='restored','web worker restores and releases maintenance');
+    check($GLOBALS['sessions_cleared']===1 && $GLOBALS['tokens_cleared']===1,'old sessions and remember tokens invalidated');
+    check($web->run($id)===1,'completed request cannot be replayed');
+    $token=$web->queue($name,'RESTAURAR isolated_test');$id=explode('.',$token)[0];
+    file_put_contents($path,'altered');$imports=$GLOBALS['imports'];
+    check($web->run($id)===1 && $web::status($token)['phase']==='failed' && !$gate::active() && !$GLOBALS['down'] && $GLOBALS['imports']===$imports,'web rejects changed SQL before maintenance/import');file_put_contents($path,$original);
+    $GLOBALS['state']='web prior';$GLOBALS['failImports']=1;
+    $token=$web->queue($name,'RESTAURAR isolated_test');$id=explode('.',$token)[0];
+    check($web->run($id)===1 && $web::status($token)['phase']==='rolled_back' && $GLOBALS['state']==='web prior' && !$GLOBALS['down'] && !$gate::active(),'web rollback returns prior data and reopens application');
+    $GLOBALS['state']='web prior after double failure';$GLOBALS['failImports']=2;
+    $token=$web->queue($name,'RESTAURAR isolated_test');$id=explode('.',$token)[0];
+    check($web->run($id)===1 && $web::status($token)['phase']==='blocked' && $GLOBALS['down'] && $gate::active() && $b->hasPendingRestore(),'double failure remains blocked');
+    reject(fn()=>$web->release('LIBERAR isolated_test'),'cannot release while recovery pending');
+    $r->recover('RESTAURAR isolated_test');
+    reject(fn()=>$web->release('wrong'),'wrong emergency confirmation rejected');
+    $web->release('LIBERAR isolated_test');
+    check($GLOBALS['down'] && !$gate::active() && !$b->hasPendingRestore() && $GLOBALS['state']==='web prior after double failure' && $web::status($token)['phase']==='released','manual recovery and explicit release keep maintenance');
+    $GLOBALS['down']=false;
+    $GLOBALS['state']='old with jobs';$GLOBALS['jobs']=true;$jobCopy=$b->create();
+    $GLOBALS['state']='newer without jobs';$GLOBALS['jobs']=false;
+    $token=$web->queue($jobCopy,'RESTAURAR isolated_test');$id=explode('.',$token)[0];
+    check($web->run($id)===1 && $web::status($token)['phase']==='rolled_back' && $GLOBALS['state']==='newer without jobs' && !$GLOBALS['jobs'] && !$gate::active() && !$GLOBALS['down'],'historical queued work triggers rollback before maintenance release');
+    check(count($web::history())===5 && !array_key_exists('token_hash',$web::history()[0]),'history omits status secret');
+
     } finally {
     $it=new RecursiveIteratorIterator(new RecursiveDirectoryIterator($GLOBALS['storage'],FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::CHILD_FIRST);foreach($it as $file){$file->isDir()?rmdir($file->getPathname()):unlink($file->getPathname());}rmdir($GLOBALS['storage']);
     }

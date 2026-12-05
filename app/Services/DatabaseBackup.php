@@ -54,7 +54,7 @@ final class DatabaseBackup
         $updateLock = null;
         try {
             $updateLock = $this->lockAgainstUpdate($restore);
-            if (! $restore && $this->hasPendingRestore()) {
+            if (! $restore && ($this->hasPendingRestore() || WebRestoreGate::active())) {
                 throw new BackupSafetyException('Hay una restauración sin finalizar. Revise el registro de recuperación.');
             }
             return $operation(fn (int $timeout = 3000) => $this->createLocked($timeout));
@@ -122,7 +122,7 @@ final class DatabaseBackup
     {
         $lock = $this->lock();
         try {
-            if ($this->hasPendingRestore()) throw new BackupSafetyException('Hay una restauración sin finalizar. No se pueden eliminar copias.');
+            if ($this->hasPendingRestore() || WebRestoreGate::active()) throw new BackupSafetyException('Hay una restauración sin finalizar. No se pueden eliminar copias.');
             $path = $this->path($name);
             if ($path === null || ! @unlink($path)) return false;
             if (is_file($path.'.json') || is_link($path.'.json')) @unlink($path.'.json');

@@ -89,6 +89,9 @@ class AppUpdate extends Command
             if (config('app.maintenance.driver', 'file') !== 'file') {
                 throw new \RuntimeException('El actualizador integrado requiere APP_MAINTENANCE_DRIVER=file en un servidor único.');
             }
+            if (\App\Services\WebRestoreGate::active()) {
+                throw new \RuntimeException('Hay una restauración web en curso o pendiente.');
+            }
             if (is_file(storage_path('app/private/asovec-backups/.restore-pending.json')) || is_link(storage_path('app/private/asovec-backups/.restore-pending.json'))) {
                 throw new \RuntimeException('Hay una restauración de base de datos sin finalizar.');
             }

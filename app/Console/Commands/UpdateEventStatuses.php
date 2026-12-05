@@ -17,6 +17,16 @@ class UpdateEventStatuses extends Command
      */
     public function handle(): int
     {
+        try {
+            return \App\Services\WebRestoreGate::writer(fn () => $this->updateStatuses());
+        } catch (\App\Services\BackupSafetyException $e) {
+            $this->warn($e->getMessage());
+            return self::FAILURE;
+        }
+    }
+
+    private function updateStatuses(): int
+    {
         $today = now()->startOfDay();
 
         $finalized = Event::query()

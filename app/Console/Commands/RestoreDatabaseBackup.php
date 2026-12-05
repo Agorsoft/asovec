@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Services\BackupSafetyException;
 use App\Services\DatabaseRestore;
+use App\Services\WebRestoreGate;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
@@ -21,7 +22,12 @@ class RestoreDatabaseBackup extends Command
             $this->error('Indique el nombre de la copia, opcionalmente --check, o utilice --recover sin nombre.');
             return self::FAILURE;
         }
+        $gate = null;
         try {
+            if (! $check) {
+                $gate = WebRestoreGate::lock('http', LOCK_EX);
+                if (! $gate || (WebRestoreGate::active() && ! $recover)) throw new BackupSafetyException('Hay una restauración web o peticiones activas. No se realizará esta operación.');
+            }
             if ($check) {
                 $restore->check($name);
                 $this->info('Verificación correcta: firma, SHA-256, versión, destino y estructura. No se ha ejecutado el SQL.');
@@ -48,6 +54,8 @@ class RestoreDatabaseBackup extends Command
             $this->error($e->getMessage());
         } catch (\Throwable) {
             $this->error('No se pudo completar la operación. Revise conexión, permisos, cliente SQL y registro privado de recuperación. No se muestran errores SQL para proteger los datos.');
+        } finally {
+            WebRestoreGate::unlock($gate);
         }
         $this->warn('Si la aplicación está en mantenimiento, no ejecute artisan up hasta verificar el estado de la base de datos y la ausencia del registro pendiente.');
         return self::FAILURE;

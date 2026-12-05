@@ -5,6 +5,8 @@ namespace App\Filament\Pages;
 use App\Services\BackupSafetyException;
 use App\Services\DatabaseBackup;
 use App\Services\DatabaseRestore;
+use App\Services\WebDatabaseRestore;
+use Illuminate\Support\Facades\DB;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Illuminate\Support\Facades\Auth;
@@ -31,6 +33,18 @@ class DatabaseBackupsPage extends Page
         } catch (\Throwable) {
             return null;
         }
+    }
+
+    public function restoreHistory(): array
+    {
+        abort_unless(static::canAccess(), 403);
+        try { return WebDatabaseRestore::history(); } catch (\Throwable) { return []; }
+    }
+
+    public function restoreDatabaseName(): string
+    {
+        abort_unless(static::canAccess(), 403);
+        return DB::connection()->getDatabaseName();
     }
 
     public function createBackup(): void
