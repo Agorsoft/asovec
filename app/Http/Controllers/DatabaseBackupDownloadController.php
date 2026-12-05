@@ -10,7 +10,12 @@ final class DatabaseBackupDownloadController
     public function __invoke(string $name, DatabaseBackup $backups)
     {
         abort_unless(Auth::user()?->is_admin ?? false, 403);
-        $path = $backups->path($name);
+        $manifest = str_ends_with($name, '.sql.json');
+        $path = $backups->path($manifest ? substr($name, 0, -5) : $name);
+        if ($manifest && $path !== null) {
+            $path .= '.json';
+            abort_if(is_link($path) || ! is_file($path), 404);
+        }
         abort_if($path === null, 404);
         $file = @fopen($path, 'rb');
         abort_unless(is_resource($file), 404);

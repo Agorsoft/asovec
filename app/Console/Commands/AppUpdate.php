@@ -89,6 +89,9 @@ class AppUpdate extends Command
             if (config('app.maintenance.driver', 'file') !== 'file') {
                 throw new \RuntimeException('El actualizador integrado requiere APP_MAINTENANCE_DRIVER=file en un servidor único.');
             }
+            if (is_file(storage_path('app/private/asovec-backups/.restore-pending.json')) || is_link(storage_path('app/private/asovec-backups/.restore-pending.json'))) {
+                throw new \RuntimeException('Hay una restauración de base de datos sin finalizar.');
+            }
             if (app()->isDownForMaintenance()) {
                 throw new \RuntimeException('La aplicación ya está en mantenimiento. Revise la actualización anterior.');
             }

@@ -2,8 +2,6 @@
 
 namespace App\Services;
 
-use Illuminate\Support\Facades\DB;
-use RuntimeException;
 use Symfony\Component\Process\Process;
 
 final class DatabaseBackup
@@ -12,10 +10,10 @@ final class DatabaseBackup
     {
         $directory = storage_path('app/private/asovec-backups');
         if (is_link($directory) || (! is_dir($directory) && ! @mkdir($directory, 0700, true) && ! is_dir($directory))) {
-            throw new RuntimeException('No se pudo preparar el directorio privado de copias.');
+            throw new BackupSafetyException('No se pudo preparar el directorio privado de copias.');
         }
         if (! @chmod($directory, 0700)) {
-            throw new RuntimeException('No se pudieron proteger los permisos del directorio de copias.');
+            throw new BackupSafetyException('No se pudieron proteger los permisos del directorio de copias.');
         }
         return $directory;
     }
@@ -38,7 +36,7 @@ final class DatabaseBackup
         foreach (glob($this->directory().'/asovec-*.sql') ?: [] as $path) {
             $name = basename($path);
             if ($this->path($name) === null) continue;
-            $files[] = ['name' => $name, 'bytes' => filesize($path), 'date' => filemtime($path)];
+            $files[] = ['name' => $name, 'bytes' => filesize($path), 'date' => filemtime($path), 'manifest' => is_file($path.'.json') && ! is_link($path.'.json')];
         }
         usort($files, fn ($a, $b) => [$b['date'], $b['name']] <=> [$a['date'], $a['name']]);
         return $files;
@@ -46,58 +44,51 @@ final class DatabaseBackup
 
     public function create(int $timeout = 90): string
     {
+        return $this->exclusive(fn ($create) => $create($timeout));
+    }
+
+    /** Serialize backups/restores and exclude the updater for the entire operation. */
+    public function exclusive(callable $operation, bool $restore = false): mixed
+    {
+        $lock = $this->lock();
+        $updateLock = null;
+        try {
+            $updateLock = $this->lockAgainstUpdate($restore);
+            if (! $restore && $this->hasPendingRestore()) {
+                throw new BackupSafetyException('Hay una restauración sin finalizar. Revise el registro de recuperación.');
+            }
+            return $operation(fn (int $timeout = 3000) => $this->createLocked($timeout));
+        } finally {
+            if (is_resource($updateLock)) $this->unlock($updateLock);
+            $this->unlock($lock);
+        }
+    }
+
+    public function hasPendingRestore(): bool
+    {
+        $path = $this->directory().'/.restore-pending.json';
+        return is_file($path) || is_link($path);
+    }
+
+    private function createLocked(int $timeout): string
+    {
         $directory = $this->directory();
         $name = 'asovec-'.gmdate('Ymd-His').'-'.bin2hex(random_bytes(8)).'.sql';
         $temporary = $directory.'/.'.$name.'.partial';
         $file = null;
-        $lock = $this->lock();
-        $updateLock = null;
         try {
-            $updateLock = $this->lockAgainstUpdate();
-            $connection = DB::connection();
-            $cfg = $connection->getConfig();
-            $driver = $connection->getDriverName();
-            if (! in_array($driver, ['mysql', 'mariadb'], true)) {
-                throw new RuntimeException('Esta versión de las copias manuales requiere MySQL o MariaDB.');
-            }
-            if (is_array($cfg['host'] ?? null) || isset($cfg['read']) || isset($cfg['write']) || ! empty($cfg['options'])) {
-                throw new RuntimeException('La conexión requiere opciones especiales. Solicite una copia al proveedor.');
-            }
-            $path = (getenv('PATH') ?: '').PATH_SEPARATOR.'/usr/local/bin:/usr/bin:/bin:/opt/homebrew/bin';
-            $binary = DatabaseBackupBinary::resolve($driver, $path, ['mysql' => config('updates.mysqldump_binary')]);
-            $command = [$binary, '--no-defaults', '--single-transaction', '--quick', '--skip-lock-tables', '--default-character-set=utf8mb4', '--hex-blob', '--user='.(string) $cfg['username']];
-            if (basename($binary) === 'mysqldump') {
-                $probe = new Process([$binary, '--version'], base_path(), ['PATH' => $path]);
-                $probe->setTimeout(10);
-                $probe->mustRun();
-                if (! str_contains(strtolower($probe->getOutput()), 'mariadb')) {
-                    $command[] = '--no-tablespaces';
-                    $command[] = '--set-gtid-purged=OFF';
-                }
-            }
-            if (! empty($cfg['unix_socket'])) {
-                $command[] = '--socket='.$cfg['unix_socket'];
-            } else {
-                $command[] = '--host='.($cfg['host'] ?? '127.0.0.1');
-                $command[] = '--port='.($cfg['port'] ?? 3306);
-            }
-            $command[] = '--';
-            $command[] = (string) $cfg['database'];
-            // Refuse to advertise a consistent transactional snapshot of non-transactional tables.
-            $engines = $connection->select("SELECT ENGINE AS engine FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = 'BASE TABLE'", [$cfg['database']]);
-            foreach ($engines as $table) {
-                if (strcasecmp((string) $table->engine, 'InnoDB') !== 0) {
-                    throw new RuntimeException('Hay tablas no InnoDB. Se requiere una copia con la aplicación detenida.');
-                }
-            }
+            $target = new DatabaseNativeConnection();
+            $target->assertClientTarget();
+            $schema = DatabaseBackupManifest::schema($target);
+            DatabaseBackupManifest::key();
+            $command = $target->dumpCommand();
             $file = @fopen($temporary, 'xb');
-            if (! is_resource($file) || ! @chmod($temporary, 0600)) throw new RuntimeException('No se pudo crear el archivo privado de copia.');
-            $process = new Process($command, base_path(), ['PATH' => $path, 'MYSQL_PWD' => (string) ($cfg['password'] ?? '')]);
-            $process->setTimeout($timeout);
+            if (! is_resource($file) || ! @chmod($temporary, 0600)) throw new BackupSafetyException('No se pudo crear el archivo privado de copia.');
+            $process = $target->process($command, $timeout);
             try {
                 $process->run(function (string $type, string $buffer) use ($file, $process): void {
                     if ($type === Process::OUT && fwrite($file, $buffer) !== strlen($buffer)) {
-                        throw new RuntimeException('Error de escritura de la copia.');
+                        throw new BackupSafetyException('Error de escritura de la copia.');
                     }
                     $process->clearOutput();
                     $process->clearErrorOutput();
@@ -105,20 +96,25 @@ final class DatabaseBackup
             } finally {
                 if ($process->isRunning()) $process->stop(1);
             }
-            if (! $process->isSuccessful() || ! fflush($file)) throw new RuntimeException('No se completó el volcado de la base de datos.');
+            if (! $process->isSuccessful() || ! fflush($file) || (function_exists('fsync') && ! fsync($file))) throw new BackupSafetyException('No se completó el volcado de la base de datos.');
             $closed = fclose($file);
             $file = null;
-            if (! $closed) throw new RuntimeException('No se pudo cerrar el archivo de copia.');
+            if (! $closed) throw new BackupSafetyException('No se pudo cerrar el archivo de copia.');
             clearstatcache(true, $temporary);
-            if (! is_file($temporary) || filesize($temporary) === 0 || ! rename($temporary, $directory.'/'.$name)) {
-                throw new RuntimeException('No se pudo finalizar la copia.');
+            if (! is_file($temporary) || filesize($temporary) === 0 || DatabaseBackupManifest::schema($target) !== $schema) {
+                throw new BackupSafetyException('La copia está vacía o la estructura cambió durante el volcado.');
+            }
+            // Publish the manifest first; incomplete SQL files never appear in the listing.
+            DatabaseBackupManifest::seal($temporary, $name, $target, $schema);
+            if (! rename($temporary.'.json', $directory.'/'.$name.'.json') || ! rename($temporary, $directory.'/'.$name)) {
+                @unlink($directory.'/'.$name.'.json');
+                throw new BackupSafetyException('No se pudo finalizar la copia.');
             }
             return $name;
         } finally {
             if (is_resource($file)) fclose($file);
             if (is_file($temporary)) @unlink($temporary);
-            if (is_resource($updateLock)) $this->unlock($updateLock);
-            $this->unlock($lock);
+            if (is_file($temporary.'.json')) @unlink($temporary.'.json');
         }
     }
 
@@ -126,27 +122,30 @@ final class DatabaseBackup
     {
         $lock = $this->lock();
         try {
+            if ($this->hasPendingRestore()) throw new BackupSafetyException('Hay una restauración sin finalizar. No se pueden eliminar copias.');
             $path = $this->path($name);
-            return $path !== null && @unlink($path);
+            if ($path === null || ! @unlink($path)) return false;
+            if (is_file($path.'.json') || is_link($path.'.json')) @unlink($path.'.json');
+            return true;
         } finally {
             $this->unlock($lock);
         }
     }
 
     // Share the updater's existing lock: updates cannot start during the dump.
-    private function lockAgainstUpdate()
+    private function lockAgainstUpdate(bool $exclusive = false)
     {
         $root = storage_path('app/updates');
         if (! is_dir($root) && ! @mkdir($root, 0700, true) && ! is_dir($root)) {
-            throw new RuntimeException('No se pudo preparar el bloqueo del actualizador.');
+            throw new BackupSafetyException('No se pudo preparar el bloqueo del actualizador.');
         }
         $path = $root.'/update.lock';
-        if (is_link($path)) throw new RuntimeException('Bloqueo del actualizador inválido.');
+        if (is_link($path)) throw new BackupSafetyException('Bloqueo del actualizador inválido.');
         $file = @fopen($path, 'c');
-        if (! is_resource($file)) throw new RuntimeException('No se pudo abrir el bloqueo del actualizador.');
-        if (! flock($file, LOCK_SH | LOCK_NB)) {
+        if (! is_resource($file)) throw new BackupSafetyException('No se pudo abrir el bloqueo del actualizador.');
+        if (! flock($file, ($exclusive ? LOCK_EX : LOCK_SH) | LOCK_NB)) {
             fclose($file);
-            throw new RuntimeException('Hay una actualización en curso.');
+            throw new BackupSafetyException('Hay una actualización en curso.');
         }
         return $file;
     }
@@ -154,12 +153,12 @@ final class DatabaseBackup
     private function lock()
     {
         $path = $this->directory().'/.lock';
-        if (is_link($path)) throw new RuntimeException('Bloqueo de copias inválido.');
+        if (is_link($path)) throw new BackupSafetyException('Bloqueo de copias inválido.');
         $file = @fopen($path, 'c');
-        if (! is_resource($file)) throw new RuntimeException('No se pudo abrir el bloqueo de copias.');
+        if (! is_resource($file)) throw new BackupSafetyException('No se pudo abrir el bloqueo de copias.');
         if (! @chmod($path, 0600) || ! flock($file, LOCK_EX | LOCK_NB)) {
             fclose($file);
-            throw new RuntimeException('Hay otra operación de copia en curso o no se pudo adquirir el bloqueo.');
+            throw new BackupSafetyException('Hay otra operación de copia en curso o no se pudo adquirir el bloqueo.');
         }
         return $file;
     }

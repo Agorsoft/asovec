@@ -2,7 +2,9 @@
 
 namespace App\Filament\Pages;
 
+use App\Services\BackupSafetyException;
 use App\Services\DatabaseBackup;
+use App\Services\DatabaseRestore;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Illuminate\Support\Facades\Auth;
@@ -40,6 +42,19 @@ class DatabaseBackupsPage extends Page
         } catch (\Throwable) {
             // Do not expose native process errors (they may contain connection details).
             Notification::make()->title('No se pudo completar la copia')->body('Compruebe el ejecutable, la conexión, los permisos y el espacio disponible. Para bases grandes utilice php artisan asovec:backup.')->danger()->send();
+        }
+    }
+
+    public function verifyBackup(string $name): void
+    {
+        abort_unless(static::canAccess(), 403);
+        try {
+            app(DatabaseRestore::class)->check($name);
+            Notification::make()->title('Copia compatible y autenticada')->body('No se han modificado los datos. Esta comprobación no sustituye una prueba real de restauración.')->success()->send();
+        } catch (BackupSafetyException $e) {
+            Notification::make()->title('No se puede restaurar esta copia')->body($e->getMessage())->danger()->send();
+        } catch (\Throwable) {
+            Notification::make()->title('No se pudo verificar la copia')->body('Compruebe el cliente SQL, la conexión y los permisos.')->danger()->send();
         }
     }
 
