@@ -152,14 +152,13 @@ class MembersTable
                     ->searchable()
                     ->sortable()
                     ->placeholder('—'),
-                TextColumn::make('full_name')
+                TextColumn::make('full_name_reversed')
                     ->label('Nombre')
-                    ->state(fn ($record): string => trim("{$record->last_name}, {$record->first_name}"))
                     ->sortable(query: function (Builder $query, string $direction): Builder {
-                        return $query
-                            ->orderBy('last_name', $direction)
-                            ->orderBy('first_name', $direction);
-                    })
+                            return $query
+                                ->orderBy('last_name', $direction)
+                                ->orderBy('first_name', $direction);
+                        })
                     ->searchable(['last_name', 'first_name']),
                 TextColumn::make('dni')
                     ->label('DNI/NIF')

@@ -10,6 +10,7 @@ use App\Mail\QuotaMemberReceiptMail;
 use App\Mail\QuotaPendingNoticeMail;
 use App\Models\Association;
 use App\Models\Quota;
+use App\Models\Member;
 use App\Services\PdfService;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
@@ -358,9 +359,23 @@ class QuotasTable
                     ->label('Nº socio')
                     ->sortable()
                     ->searchable(),
-                TextColumn::make('member.last_name')
+                TextColumn::make('member.full_name_reversed')
                     ->label('Socio')
-                    ->state(fn (Quota $record): string => trim("{$record->member?->last_name}, {$record->member?->first_name}"))
+                    ->sortable(query: function (Builder $query, string $direction): Builder {
+                        return $query
+                            ->orderBy(
+                                Member::query()
+                                    ->select('last_name')
+                                    ->whereColumn('members.id', 'quotas.member_id'),
+                                $direction
+                            )
+                            ->orderBy(
+                                Member::query()
+                                    ->select('first_name')
+                                    ->whereColumn('members.id', 'quotas.member_id'),
+                                $direction
+                            );
+                    })
                     ->searchable(['last_name', 'first_name']),
                 TextColumn::make('quotaType.name')
                     ->label('Tipo de cuota')

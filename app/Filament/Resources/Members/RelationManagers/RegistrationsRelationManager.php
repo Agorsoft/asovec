@@ -17,6 +17,7 @@ use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
+use Filament\Support\Enums\FontWeight;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
@@ -44,7 +45,7 @@ class RegistrationsRelationManager extends RelationManager
                         TextEntry::make('registration_type')
                             ->label('Tipo de inscripción')
                             ->badge()
-                            ->columnSpan(1),
+                            ->columnSpan(2),
                         TextEntry::make('status')
                             ->label('Estado')
                             ->placeholder('—')
@@ -80,10 +81,11 @@ class RegistrationsRelationManager extends RelationManager
                             ->label('Importe total')
                             ->state(fn (Registration $record): string => $record->total_amount)
                             ->money('EUR')
+                            ->weight(FontWeight::Bold)
                             ->columnSpan(1),
                     ])
                     ->columnSpan(1)
-                    ->columns(5),
+                    ->columns(6),
                 TextEntry::make('notes')
                     ->label('Notas')
                     ->placeholder('—')

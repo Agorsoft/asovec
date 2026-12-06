@@ -7,6 +7,7 @@ use App\Enums\RegistrationStatus;
 use App\Filament\Resources\Registrations\RegistrationResource;
 use App\Enums\RegistrationType;
 use App\Models\Registration;
+use App\Models\Member;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\Action;
 use App\Services\EventRegistrationCsv;
@@ -18,6 +19,7 @@ use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
+use Filament\Support\Enums\FontWeight;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Forms\Components\Select;
@@ -50,7 +52,7 @@ class RegistrationsRelationManager extends RelationManager
                         TextEntry::make('registration_type')
                             ->label('Tipo de inscripción')
                             ->badge()
-                            ->columnSpan(1),
+                            ->columnSpan(2),
                         TextEntry::make('status')
                             ->label('Estado')
                             ->placeholder('—')
@@ -86,10 +88,11 @@ class RegistrationsRelationManager extends RelationManager
                             ->label('Importe total')
                             ->state(fn (Registration $record): string => $record->total_amount)
                             ->money('EUR')
+                            ->weight(FontWeight::Bold)
                             ->columnSpan(1),
                     ])
                     ->columnSpan(1)
-                    ->columns(5),
+                    ->columns(6),
                 Section::make('Unidades de compra')
                     ->visible(fn (Registration $record): bool => $record->isVentaEspecial())
                     ->schema([
@@ -121,9 +124,24 @@ class RegistrationsRelationManager extends RelationManager
                 TextColumn::make('registration_number')
                     ->label('Nº inscripción')
                     ->searchable(),
-                TextColumn::make('member.full_name')
+                TextColumn::make('member.full_name_reversed')
                     ->label('Participante')
                     ->placeholder('—')
+                    ->sortable(query: function (Builder $query, string $direction): Builder {
+                        return $query
+                            ->orderBy(
+                                Member::query()
+                                    ->select('last_name')
+                                    ->whereColumn('members.id', 'registrations.member_id'),
+                                $direction
+                            )
+                            ->orderBy(
+                                Member::query()
+                                    ->select('first_name')
+                                    ->whereColumn('members.id', 'registrations.member_id'),
+                                $direction
+                            );
+                    })
                     ->searchable(['first_name', 'last_name']),
                 TextColumn::make('registration_type')
                     ->label('Tipo')

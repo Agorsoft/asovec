@@ -139,7 +139,10 @@ class Member extends Model
     {
         return trim("{$this->first_name} {$this->last_name}");
     }
-
+    public function getFullNameReversedAttribute(): string
+    {
+        return trim("{$this->last_name}, {$this->first_name}");
+    }
     public function getMemberNumberFormattedAttribute(): string
     {
         return (string) ($this->member_number ?? '');

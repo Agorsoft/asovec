@@ -7,6 +7,7 @@ use App\Enums\PaymentMethod;
 use App\Enums\RegistrationStatus;
 use App\Models\Association;
 use App\Models\Registration;
+use App\Models\Member;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\EditAction;
@@ -39,10 +40,25 @@ class RegistrationsTable
                     ->label('Evento')
                     ->searchable()
                     ->sortable(),
-                TextColumn::make('member.last_name')
+                TextColumn::make('member.full_name_reversed')
                     ->label('Participante')
-                    ->state(fn (Registration $record): string => $record->member?->full_name ?? '—')
-                    ->searchable(['first_name', 'last_name']),
+                    ->placeholder('—')
+                    ->sortable(query: function (Builder $query, string $direction): Builder {
+                        return $query
+                            ->orderBy(
+                                Member::query()
+                                    ->select('last_name')
+                                    ->whereColumn('members.id', 'registrations.member_id'),
+                                $direction
+                            )
+                            ->orderBy(
+                                Member::query()
+                                    ->select('first_name')
+                                    ->whereColumn('members.id', 'registrations.member_id'),
+                                $direction
+                            );
+                    })
+                    ->searchable(['last_name', 'first_name']),
                 TextColumn::make('registration_type')
                     ->label('Tipo')
                     ->badge()

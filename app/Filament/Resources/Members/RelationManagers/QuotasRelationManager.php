@@ -23,6 +23,7 @@ use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
+use Filament\Support\Enums\FontWeight;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
@@ -94,6 +95,7 @@ class QuotasRelationManager extends RelationManager
                             ->label('Importe')
                             ->numeric()
                             ->suffix(' EUR')
+                            ->weight(FontWeight::Bold)
                             ->columnSpan(1),
                         TextEntry::make('status')
                             ->label('Estado')
