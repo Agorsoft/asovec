@@ -361,6 +361,7 @@ class QuotasTable
                     ->searchable(),
                 TextColumn::make('member.full_name_reversed')
                     ->label('Socio')
+                    ->placeholder('—')
                     ->sortable(query: function (Builder $query, string $direction): Builder {
                         return $query
                             ->orderBy(

@@ -142,7 +142,7 @@ class RegistrationsRelationManager extends RelationManager
                                 $direction
                             );
                     })
-                    ->searchable(['first_name', 'last_name']),
+                    ->searchable(['last_name', 'first_name']),
                 TextColumn::make('registration_type')
                     ->label('Tipo')
                     ->badge(),
