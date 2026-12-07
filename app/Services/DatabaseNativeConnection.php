@@ -34,7 +34,7 @@ final class DatabaseNativeConnection
         if (! is_array($identity) || count($identity) !== 7 || $identity[0] !== $cfg['database']) {
             throw new BackupSafetyException('No se pudo identificar la base de datos.');
         }
-        $this->path = (getenv('PATH') ?: '').PATH_SEPARATOR.'/usr/local/bin:/usr/bin:/bin:/opt/homebrew/bin';
+        $this->path = implode(PATH_SEPARATOR, [getenv('PATH') ?: '', '/usr/local/bin', '/usr/bin', '/bin', '/opt/homebrew/bin']);
         $host = (string) ($cfg['host'] ?? '127.0.0.1');
         $socket = (string) ($cfg['unix_socket'] ?? '');
         if ($socket === '' && $host === 'localhost') {

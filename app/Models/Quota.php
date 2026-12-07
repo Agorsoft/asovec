@@ -59,7 +59,7 @@ class Quota extends Model
         });
 
         static::created(function (self $quota): void {
-            $quota->syncMemberStatusFromCurrentPaidCoverage();
+            $quota->syncMemberStatusFromCurrentPaidCoverage($quota->status === QuotaStatus::Pagada);
 
             if ($quota->status === QuotaStatus::Pagada) {
                 $quota->createIncomeTransaction($quota->payment_method ?: 'Transferencia');
@@ -103,7 +103,7 @@ class Quota extends Model
                 return;
             }
 
-            $quota->syncMemberStatusFromCurrentPaidCoverage();
+            $quota->syncMemberStatusFromCurrentPaidCoverage($quota->status === QuotaStatus::Pagada);
         });
 
         static::deleting(function (self $quota): void {
@@ -302,11 +302,16 @@ class Quota extends Model
         }
     }
 
-    protected function syncMemberStatusFromCurrentPaidCoverage(): void
+    protected function syncMemberStatusFromCurrentPaidCoverage(bool $newPayment = false): void
     {
-        $member = $this->member;
+        $member = $this->member()->first();
+        $this->setRelation('member', $member);
 
-        if (! $member || $member->status === MemberStatus::Baja) {
+        if (! $member || ! $member->isSocio()) {
+            return;
+        }
+
+        if ($member->status === MemberStatus::Baja && (! $newPayment || ! $this->isCurrentPeriod())) {
             return;
         }
 
@@ -315,6 +320,7 @@ class Quota extends Model
 
             if ($member->status !== MemberStatus::Activo) {
                 $updates['status'] = MemberStatus::Activo;
+                $updates['left_at'] = null;
             }
 
             if (! filled($member->member_number)) {

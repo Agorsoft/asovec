@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Quotas\Schemas;
 
+use App\Enums\MemberStatus;
 use App\Enums\QuotaStatus;
 use App\Models\Member;
 use App\Models\QuotaType;
@@ -40,6 +41,14 @@ class QuotaForm
                             ->relationship('member', 'member_number')
                             ->getOptionLabelFromRecordUsing(fn ($record): string => $record->member_number_formatted.' · '.$record->full_name)
                             ->label('Socio')
+                            ->helperText(function (Get $get): ?string {
+                                $id = $get('member_id');
+                                $member = is_scalar($id) && filled($id) ? Member::query()->find($id) : null;
+
+                                return $member?->isSocio() && $member->status === MemberStatus::Baja
+                                    ? 'Socio de baja: un nuevo pago de una cuota vigente lo reactivará, conservando su número e historial.'
+                                    : null;
+                            })
                             ->searchable(['member_number', 'first_name', 'last_name'])
                             ->preload()
                             ->live()

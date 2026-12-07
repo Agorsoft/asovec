@@ -34,10 +34,10 @@ final class DatabaseRestore
         return [$data, DatabaseBackupManifest::verifiedInput($path, $data)];
     }
 
-    /** Explicitly allow the 1.5.0 -> 1.5.1 patch, with the same signed schema/migrations/target checks. */
+    /** Allow known schema-compatible upgrades only; retain signed schema/migrations/target checks. */
     public static function compatibleVersion(?string $backup, ?string $installed): bool
     {
-        return $backup !== null && ($backup === $installed || ($backup === '1.5.0' && $installed === '1.5.1'));
+        return $backup !== null && ($backup === $installed || ($backup === '1.5.0' && $installed === '1.5.1') || ($installed === '1.6.0' && in_array($backup, ['1.5.0', '1.5.1'], true)));
     }
 
     private function assertSchema(DatabaseNativeConnection $target, array $data): void

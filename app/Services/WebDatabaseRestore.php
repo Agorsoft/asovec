@@ -66,12 +66,21 @@ final class WebDatabaseRestore
         return array_slice($entries, 0, 20);
     }
 
-    private function php(): string
+    public function php(): string
     {
         $branch = PHP_MAJOR_VERSION.'.'.PHP_MINOR_VERSION;
         $compact = PHP_MAJOR_VERSION.PHP_MINOR_VERSION;
         $override = config('updates.php_binary');
-        $paths = $override ? [$override] : [PHP_BINDIR.'/php', dirname(PHP_BINARY).'/php', PHP_BINARY, '/opt/alt/php'.$compact.'/usr/bin/php', '/opt/homebrew/bin/php', '/usr/local/bin/php', '/usr/bin/php'];
+        $candidates = [];
+        foreach (explode(PATH_SEPARATOR, getenv('PATH') ?: '') as $directory) {
+            if (! str_starts_with($directory, '/')) continue;
+            foreach (['php'.$branch, 'php'.$compact, 'php'] as $name) {
+                $candidates[] = rtrim($directory, '/').'/'.$name;
+            }
+        }
+        $paths = $override ? [$override] : [PHP_BINDIR.'/php', dirname(PHP_BINARY).'/php', PHP_BINARY,
+            ...$candidates, '/usr/local/bin/php', '/usr/bin/php', '/opt/homebrew/bin/php',
+            '/opt/alt/php'.$compact.'/usr/bin/php', '/opt/cpanel/ea-php'.$compact.'/root/usr/bin/php', '/opt/plesk/php/'.$branch.'/bin/php'];
         foreach (array_unique($paths) as $path) {
             if (! is_string($path) || ! str_starts_with($path, '/') || ! is_file($path) || ! is_executable($path)) continue;
             try {
@@ -83,7 +92,7 @@ final class WebDatabaseRestore
         throw new BackupSafetyException('No se encontró PHP CLI compatible. Revise UPDATE_PHP_BINARY.');
     }
 
-    private function checkEnvironment(): void
+    public function checkEnvironment(): void
     {
         if (config('app.maintenance.driver', 'file') !== 'file') throw new BackupSafetyException('Se requiere mantenimiento local basado en archivos.');
         // Invalidate sessions in the restored database or the standard local file store.
