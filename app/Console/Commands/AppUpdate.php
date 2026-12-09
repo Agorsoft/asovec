@@ -5,10 +5,12 @@ namespace App\Console\Commands;
 use App\Services\AppVersion;
 use App\Services\DatabaseBackupBinary;
 use App\Services\UpdateHistory;
+use App\Services\WebRestoreGate;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Symfony\Component\Process\Process;
 
 #[Signature('app:update {source : URL HTTPS o ruta local a un ZIP} {--keep-backups=3} {--no-migrate} {--no-composer} {--checksum=} {--run-id=}')]
@@ -16,15 +18,25 @@ use Symfony\Component\Process\Process;
 class AppUpdate extends Command
 {
     private array $environment = [];
+
     private array $journal = [];
+
     private array $createdDirectories = [];
+
     private string $php;
+
     private ?string $composer = null;
+
     private string $base;
+
     private string $run;
+
     private bool $vendorBackedUp = false;
+
     private bool $vendorInstalling = false;
+
     private ?array $generatedBefore = null;
+
     private array $originalModes = [];
 
     public function handle(): int
@@ -41,6 +53,7 @@ class AppUpdate extends Command
         $this->mkdir($this->run, 0700);
         if (is_file($this->run.'/started') || is_file($this->run.'/success') || is_file($this->run.'/failed')) {
             $this->error('Este identificador ya se ha utilizado.');
+
             return self::FAILURE;
         }
         $log = function (string $message): void {
@@ -70,6 +83,7 @@ class AppUpdate extends Command
         try {
             if (is_file($this->run.'/journal.json') || is_file($this->run.'/started')) {
                 $this->error('Este identificador ya se ha utilizado.');
+
                 return self::FAILURE;
             }
             if (file_put_contents($this->run.'/started', date(DATE_ATOM)) === false) {
@@ -89,7 +103,7 @@ class AppUpdate extends Command
             if (config('app.maintenance.driver', 'file') !== 'file') {
                 throw new \RuntimeException('El actualizador integrado requiere APP_MAINTENANCE_DRIVER=file en un servidor único.');
             }
-            if (\App\Services\WebRestoreGate::active()) {
+            if (WebRestoreGate::active()) {
                 throw new \RuntimeException('Hay una restauración web en curso o pendiente.');
             }
             if (is_file(storage_path('app/private/asovec-backups/.restore-pending.json')) || is_link(storage_path('app/private/asovec-backups/.restore-pending.json'))) {
@@ -156,6 +170,7 @@ class AppUpdate extends Command
                 file_put_contents($this->run.'/success', date(DATE_ATOM));
                 $entry['status'] = 'unchanged';
                 $log('La aplicación ya está actualizada. No hay migraciones pendientes.');
+
                 return self::SUCCESS;
             }
             $dumpBinary = null;
@@ -257,6 +272,7 @@ class AppUpdate extends Command
             if ($entry !== null) {
                 $entry['status'] = ($migrationStarted || ! $rollbackOk) ? 'recovery_required' : 'failed';
             }
+
             return self::FAILURE;
         } finally {
             if ($entry !== null) {
@@ -314,6 +330,7 @@ class AppUpdate extends Command
                 $paths[] = rtrim($dir, '/').'/'.$name;
             }
         }
+
         return $paths;
     }
 
@@ -370,7 +387,9 @@ class AppUpdate extends Command
         $log('Ejecutando: '.implode(' ', array_map(fn ($arg) => escapeshellarg($arg), $command)));
         $p = new Process($command, $cwd ?? $this->base, $this->environment);
         $p->setTimeout(3000);
-        $p->run(function ($type, $buffer) use ($log) { $log(trim($buffer)); });
+        $p->run(function ($type, $buffer) use ($log) {
+            $log(trim($buffer));
+        });
         if (! $p->isSuccessful()) {
             throw new \RuntimeException('Comando falló (código '.$p->getExitCode().'): '.$command[0].' '.($command[1] ?? ''));
         }
@@ -385,7 +404,7 @@ class AppUpdate extends Command
     {
         if (preg_match('~^https://~i', $source)) {
             // Administrative updates execute trusted code. Only use a trusted HTTPS source.
-            $response = \Illuminate\Support\Facades\Http::timeout(300)->withOptions(['sink' => $this->run.'/package.zip', 'allow_redirects' => ['protocols' => ['https']]])->get($source);
+            $response = Http::timeout(300)->withOptions(['sink' => $this->run.'/package.zip', 'allow_redirects' => ['protocols' => ['https']]])->get($source);
             $response->throw();
             $source = $this->run.'/package.zip';
         } elseif (preg_match('~^[a-z][a-z0-9+.-]*://~i', $source)) {
@@ -394,6 +413,7 @@ class AppUpdate extends Command
         if (! is_file($source) || ! is_readable($source) || filesize($source) > 268435456) {
             throw new \RuntimeException('Paquete inexistente, ilegible o superior a 256 MiB.');
         }
+
         return $source;
     }
 
@@ -434,18 +454,23 @@ class AppUpdate extends Command
                 $target = $dest.'/'.$relative;
                 if (str_ends_with($name, '/')) {
                     $this->mkdir($target, 0700);
+
                     continue;
                 }
                 $this->mkdir(dirname($target), 0700);
                 $in = $zip->getStream($name);
                 $out = fopen($target, 'xb');
                 if (! $in || ! $out) {
-                    if (is_resource($in)) fclose($in);
-                    if (is_resource($out)) fclose($out);
+                    if (is_resource($in)) {
+                        fclose($in);
+                    }
+                    if (is_resource($out)) {
+                        fclose($out);
+                    }
                     throw new \RuntimeException('No se pudo extraer '.$relative);
                 }
                 try {
-                    if (stream_copy_to_stream($in, $out, $stat['size']+1) !== $stat['size']) {
+                    if (stream_copy_to_stream($in, $out, $stat['size'] + 1) !== $stat['size']) {
                         throw new \RuntimeException('Extracción incompleta: '.$relative);
                     }
                 } finally {
@@ -472,6 +497,7 @@ class AppUpdate extends Command
         if (count($entries) === 1 && is_dir($tmp.'/'.$entries[0]) && ! in_array($entries[0], $roots, true)) {
             return $tmp.'/'.$entries[0];
         }
+
         return $tmp;
     }
 
@@ -492,6 +518,7 @@ class AppUpdate extends Command
         if ($parts[0] === 'database') {
             return in_array($parts[1] ?? '', ['migrations', 'factories', 'seeders'], true);
         }
+
         return in_array($parts[0], ['app', 'bootstrap', 'config', 'lang', 'public', 'resources', 'routes', 'tests'], true) && count($parts) > 1;
     }
 
@@ -501,13 +528,20 @@ class AppUpdate extends Command
         $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($source, \FilesystemIterator::SKIP_DOTS));
         foreach ($it as $file) {
             $relative = substr($file->getPathname(), strlen($source) + 1);
-            if (! $this->allowed($relative)) continue;
-            if (! $file->isFile() || $file->isLink()) throw new \RuntimeException('Archivo no regular: '.$relative);
+            if (! $this->allowed($relative)) {
+                continue;
+            }
+            if (! $file->isFile() || $file->isLink()) {
+                throw new \RuntimeException('Archivo no regular: '.$relative);
+            }
             $this->safeDestination($relative);
             $result[$relative] = $file->getPathname();
         }
-        if (! $result) throw new \RuntimeException('El ZIP no contiene archivos de aplicación admitidos.');
+        if (! $result) {
+            throw new \RuntimeException('El ZIP no contiene archivos de aplicación admitidos.');
+        }
         ksort($result);
+
         return $result;
     }
 
@@ -519,11 +553,14 @@ class AppUpdate extends Command
         $parts = explode('/', $relative);
         foreach ($parts as $i => $part) {
             $path .= '/'.$part;
-            if (is_link($path)) throw new \RuntimeException('Destino con enlace simbólico: '.$relative);
-            if (file_exists($path) && ($i === count($parts)-1 ? ! is_file($path) : ! is_dir($path))) {
+            if (is_link($path)) {
+                throw new \RuntimeException('Destino con enlace simbólico: '.$relative);
+            }
+            if (file_exists($path) && ($i === count($parts) - 1 ? ! is_file($path) : ! is_dir($path))) {
                 throw new \RuntimeException('Conflicto de tipo de archivo: '.$relative);
             }
         }
+
         return $path;
     }
 
@@ -531,10 +568,15 @@ class AppUpdate extends Command
     {
         return array_filter($files, function (string $source, string $relative): bool {
             $dest = $this->safeDestination($relative);
-            if (! is_file($dest)) return true;
+            if (! is_file($dest)) {
+                return true;
+            }
             $a = hash_file('sha256', $source);
             $b = hash_file('sha256', $dest);
-            if ($a === false || $b === false) throw new \RuntimeException('No se pudo comparar: '.$relative);
+            if ($a === false || $b === false) {
+                throw new \RuntimeException('No se pudo comparar: '.$relative);
+            }
+
             return ! hash_equals($a, $b);
         }, ARRAY_FILTER_USE_BOTH);
     }
@@ -542,8 +584,11 @@ class AppUpdate extends Command
     private function hasPendingMigrations(): bool
     {
         $migrator = app('migrator');
-        if (! $migrator->repositoryExists()) return true;
+        if (! $migrator->repositoryExists()) {
+            return true;
+        }
         $files = $migrator->getMigrationFiles(array_merge($migrator->paths(), [database_path('migrations')]));
+
         return count(array_diff(array_keys($files), $migrator->getRepository()->getRan())) > 0;
     }
 
@@ -553,36 +598,52 @@ class AppUpdate extends Command
         foreach ($files as $relative => $source) {
             $dest = $this->safeDestination($relative);
             $parent = dirname($dest);
-            while (! is_dir($parent)) $parent = dirname($parent);
-            if (! is_writable($parent)) throw new \RuntimeException('Directorio no escribible: '.$parent);
+            while (! is_dir($parent)) {
+                $parent = dirname($parent);
+            }
+            if (! is_writable($parent)) {
+                throw new \RuntimeException('Directorio no escribible: '.$parent);
+            }
             $bytes += filesize($source) + (is_file($dest) ? filesize($dest) : 0);
         }
         foreach ([$this->base, $this->run] as $dir) {
             $free = @disk_free_space($dir);
-            if ($free !== false && $free < $bytes) throw new \RuntimeException('Espacio insuficiente para archivos y sus copias de seguridad.');
+            if ($free !== false && $free < $bytes) {
+                throw new \RuntimeException('Espacio insuficiente para archivos y sus copias de seguridad.');
+            }
         }
     }
 
     private function dependencyChanges(array $files): bool
     {
         foreach (['composer.json', 'composer.lock'] as $name) {
-            if (isset($files[$name]) && (! is_file($this->base.'/'.$name) || hash_file('sha256', $files[$name]) !== hash_file('sha256', $this->base.'/'.$name))) return true;
+            if (isset($files[$name]) && (! is_file($this->base.'/'.$name) || hash_file('sha256', $files[$name]) !== hash_file('sha256', $this->base.'/'.$name))) {
+                return true;
+            }
         }
+
         return false;
     }
 
     private function vendorMatchesLock(): bool
     {
         try {
-            if (! is_file($this->base.'/composer.lock') || ! is_file($this->base.'/vendor/composer/installed.json')) return false;
+            if (! is_file($this->base.'/composer.lock') || ! is_file($this->base.'/vendor/composer/installed.json')) {
+                return false;
+            }
             $lock = json_decode(file_get_contents($this->base.'/composer.lock'), true, flags: JSON_THROW_ON_ERROR);
             $installed = json_decode(file_get_contents($this->base.'/vendor/composer/installed.json'), true, flags: JSON_THROW_ON_ERROR);
-            if (! is_file($this->base.'/vendor/autoload.php') || ! isset($lock['packages'], $installed['packages'])) return false;
+            if (! is_file($this->base.'/vendor/autoload.php') || ! isset($lock['packages'], $installed['packages'])) {
+                return false;
+            }
             $versions = array_column($installed['packages'], null, 'name');
             foreach ($lock['packages'] as $package) {
                 $actual = $versions[$package['name']] ?? [];
-                if (($actual['version'] ?? null) !== $package['version'] || ($actual['source']['reference'] ?? null) !== ($package['source']['reference'] ?? null)) return false;
+                if (($actual['version'] ?? null) !== $package['version'] || ($actual['source']['reference'] ?? null) !== ($package['source']['reference'] ?? null)) {
+                    return false;
+                }
             }
+
             return true;
         } catch (\Throwable) {
             return false;
@@ -591,7 +652,9 @@ class AppUpdate extends Command
 
     private function remember(string $relative): void
     {
-        if (array_key_exists($relative, $this->journal)) return;
+        if (array_key_exists($relative, $this->journal)) {
+            return;
+        }
         $dest = $this->safeDestination($relative);
         $exists = is_file($dest);
         if ($exists) {
@@ -604,7 +667,9 @@ class AppUpdate extends Command
     private function saveJournal(bool $migrationStarted = false): void
     {
         $data = json_encode(['files' => $this->journal, 'directories' => $this->createdDirectories, 'generated_before' => $this->generatedBefore, 'modes' => $this->originalModes, 'vendor_backed_up' => $this->vendorBackedUp, 'vendor_installing' => $this->vendorInstalling, 'migration_started' => $migrationStarted], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR);
-        if (file_put_contents($this->run.'/journal.json.tmp', $data, LOCK_EX) === false || ! rename($this->run.'/journal.json.tmp', $this->run.'/journal.json')) throw new \RuntimeException('No se pudo guardar el registro de recuperación.');
+        if (file_put_contents($this->run.'/journal.json.tmp', $data, LOCK_EX) === false || ! rename($this->run.'/journal.json.tmp', $this->run.'/journal.json')) {
+            throw new \RuntimeException('No se pudo guardar el registro de recuperación.');
+        }
     }
 
     private function installFile(string $source, string $relative): void
@@ -612,19 +677,28 @@ class AppUpdate extends Command
         $dest = $this->safeDestination($relative);
         $dir = dirname($dest);
         $missing = [];
-        while (! is_dir($dir)) { $missing[] = $dir; $dir = dirname($dir); }
+        while (! is_dir($dir)) {
+            $missing[] = $dir;
+            $dir = dirname($dir);
+        }
         foreach (array_reverse($missing) as $directory) {
             $this->mkdir($directory);
             $this->createdDirectories[] = $directory;
         }
         $mode = is_file($dest) ? fileperms($dest) & 0777 : ($relative === 'artisan' ? 0755 : 0644);
         $temp = tempnam(dirname($dest), '.asovec-update-');
-        if ($temp === false) throw new \RuntimeException('No se pudo crear archivo temporal.');
+        if ($temp === false) {
+            throw new \RuntimeException('No se pudo crear archivo temporal.');
+        }
         try {
             $this->copyFile($source, $temp);
-            if (! chmod($temp, $mode) || ! rename($temp, $dest)) throw new \RuntimeException('No se pudo instalar '.$relative);
+            if (! chmod($temp, $mode) || ! rename($temp, $dest)) {
+                throw new \RuntimeException('No se pudo instalar '.$relative);
+            }
         } finally {
-            if (is_file($temp)) unlink($temp);
+            if (is_file($temp)) {
+                unlink($temp);
+            }
         }
     }
 
@@ -633,22 +707,31 @@ class AppUpdate extends Command
         $result = [];
         foreach (['public', 'bootstrap/cache'] as $root) {
             $dir = $this->base.'/'.$root;
-            if (! is_dir($dir)) continue;
+            if (! is_dir($dir)) {
+                continue;
+            }
             $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS));
             foreach ($it as $file) {
-                $relative = substr($file->getPathname(), strlen($this->base)+1);
-                if ($file->isLink() || ! $file->isFile()) continue;
-                if (str_starts_with($relative, 'public/storage/')) continue;
+                $relative = substr($file->getPathname(), strlen($this->base) + 1);
+                if ($file->isLink() || ! $file->isFile()) {
+                    continue;
+                }
+                if (str_starts_with($relative, 'public/storage/')) {
+                    continue;
+                }
                 $result[$relative] = true;
             }
         }
+
         return $result;
     }
 
     private function snapshotGeneratedFiles(): void
     {
         $this->generatedBefore = $this->generatedFiles();
-        foreach ($this->generatedBefore as $relative => $_) $this->remember($relative);
+        foreach ($this->generatedBefore as $relative => $_) {
+            $this->remember($relative);
+        }
         $this->saveJournal();
     }
 
@@ -662,20 +745,26 @@ class AppUpdate extends Command
         }
         if ($this->generatedBefore !== null) {
             foreach (array_diff_key($this->generatedFiles(), $this->generatedBefore) as $relative => $_) {
-                if (! unlink($this->safeDestination($relative))) throw new \RuntimeException('No se pudo retirar '.$relative);
+                if (! unlink($this->safeDestination($relative))) {
+                    throw new \RuntimeException('No se pudo retirar '.$relative);
+                }
             }
         }
         foreach (array_reverse($this->journal, true) as $relative => $existed) {
             $dest = $this->safeDestination($relative);
             if ($existed) {
                 $this->installFile($this->run.'/backups/'.$relative, $relative);
-                if (! chmod($dest, $this->originalModes[$relative])) throw new \RuntimeException('No se pudo restaurar permisos de '.$relative);
+                if (! chmod($dest, $this->originalModes[$relative])) {
+                    throw new \RuntimeException('No se pudo restaurar permisos de '.$relative);
+                }
             } elseif (is_file($dest) && ! unlink($dest)) {
                 throw new \RuntimeException('No se pudo retirar '.$relative);
             }
         }
         foreach (array_reverse($this->createdDirectories) as $dir) {
-            if (is_dir($dir) && count(scandir($dir)) === 2) rmdir($dir);
+            if (is_dir($dir) && count(scandir($dir)) === 2) {
+                rmdir($dir);
+            }
         }
     }
 
@@ -693,6 +782,7 @@ exit(!$loader->isClassMapAuthoritative() && class_exists('Illuminate\Foundation\
 CODE;
         $p = new Process([$this->php, '-r', $code], $this->base, $this->environment);
         $p->setTimeout(30)->run();
+
         return $p->isSuccessful();
     }
 
@@ -700,6 +790,7 @@ CODE;
     {
         $connection = DB::connection();
         $cfg = $connection->getConfig();
+
         return hash('sha256', json_encode([$connection->getDriverName(), $connection->getDatabaseName(), $cfg['host'] ?? null, $cfg['port'] ?? null, $cfg['unix_socket'] ?? null, $cfg['username'] ?? null, $cfg['prefix'] ?? null], JSON_THROW_ON_ERROR));
     }
 
@@ -716,14 +807,20 @@ echo hash('sha256', json_encode([$c->getDriverName(), $c->getDatabaseName(), $cf
 CODE;
         $p = new Process([$this->php, '-r', $code], $this->base, $this->environment);
         $p->setTimeout(60)->run();
-        if (! $p->isSuccessful()) throw new \RuntimeException('No se pudo verificar la conexión de BD de PHP CLI.');
+        if (! $p->isSuccessful()) {
+            throw new \RuntimeException('No se pudo verificar la conexión de BD de PHP CLI.');
+        }
+
         return trim($p->getOutput());
     }
 
     private function backupBinary(): ?string
     {
         $driver = DB::connection()->getDriverName();
-        if ($driver === 'sqlite') return null;
+        if ($driver === 'sqlite') {
+            return null;
+        }
+
         return DatabaseBackupBinary::resolve($driver, $this->environment['PATH'], [
             'mysql' => config('updates.mysqldump_binary'),
             'pgsql' => config('updates.pg_dump_binary'),
@@ -742,17 +839,24 @@ CODE;
             $path = $this->run.'/database.sqlite';
             $pdo = $connection->getPdo();
             $pdo->exec('VACUUM INTO '.$pdo->quote($path));
-            if (! is_file($path) || filesize($path) === 0) throw new \RuntimeException('Copia SQLite inválida.');
+            if (! is_file($path) || filesize($path) === 0) {
+                throw new \RuntimeException('Copia SQLite inválida.');
+            }
             chmod($path, 0600);
             $log('Copia SQLite creada.');
+
             return;
         }
         $environment = $this->environment;
         if (in_array($driver, ['mysql', 'mariadb'], true)) {
-            if ($binary === null) throw new \RuntimeException('Falta la herramienta de respaldo.');
+            if ($binary === null) {
+                throw new \RuntimeException('Falta la herramienta de respaldo.');
+            }
             $command = [$binary, '--single-transaction', '--quick', '--skip-lock-tables', '--user='.(string) $cfg['username']];
             // MySQL 8 may require PROCESS privileges to dump tablespaces.
-            if (basename($binary) === 'mysqldump') $command[] = '--no-tablespaces';
+            if (basename($binary) === 'mysqldump') {
+                $command[] = '--no-tablespaces';
+            }
             if (! empty($cfg['unix_socket'])) {
                 $command[] = '--socket='.$cfg['unix_socket'];
             } else {
@@ -763,7 +867,9 @@ CODE;
             $command[] = $cfg['database'];
             $environment['MYSQL_PWD'] = (string) ($cfg['password'] ?? '');
         } elseif ($driver === 'pgsql') {
-            if ($binary === null) throw new \RuntimeException('Falta la herramienta de respaldo.');
+            if ($binary === null) {
+                throw new \RuntimeException('Falta la herramienta de respaldo.');
+            }
             $command = [$binary, '--no-password', '--host='.($cfg['host'] ?? '127.0.0.1'), '--port='.($cfg['port'] ?? 5432), '--username='.$cfg['username'], '--dbname='.$cfg['database']];
             $environment['PGPASSWORD'] = (string) ($cfg['password'] ?? '');
             $environment['PGSSLMODE'] = (string) ($cfg['sslmode'] ?? 'prefer');
@@ -772,40 +878,56 @@ CODE;
         }
         $path = $this->run.'/db_dump.sql';
         $fp = fopen($path, 'xb');
-        if (! $fp) throw new \RuntimeException('No se pudo crear el respaldo SQL.');
+        if (! $fp) {
+            throw new \RuntimeException('No se pudo crear el respaldo SQL.');
+        }
         chmod($path, 0600);
         try {
             $p = new Process($command, $this->base, $environment);
             $p->setTimeout(3000);
             $p->run(function ($type, $buffer) use ($fp) {
-                if ($type === Process::OUT && fwrite($fp, $buffer) !== strlen($buffer)) throw new \RuntimeException('Error al escribir el respaldo SQL.');
+                if ($type === Process::OUT && fwrite($fp, $buffer) !== strlen($buffer)) {
+                    throw new \RuntimeException('Error al escribir el respaldo SQL.');
+                }
             });
-            if (! $p->isSuccessful()) throw new \RuntimeException('La herramienta de copia de BD falló (código '.$p->getExitCode().'). Compruebe permisos y conexión.');
+            if (! $p->isSuccessful()) {
+                throw new \RuntimeException('La herramienta de copia de BD falló (código '.$p->getExitCode().'). Compruebe permisos y conexión.');
+            }
         } catch (\Throwable $e) {
             fclose($fp);
             unlink($path);
             throw $e;
         }
         fclose($fp);
-        if (filesize($path) === 0) { unlink($path); throw new \RuntimeException('La copia de BD está vacía.'); }
+        if (filesize($path) === 0) {
+            unlink($path);
+            throw new \RuntimeException('La copia de BD está vacía.');
+        }
         $log('Copia de base de datos creada correctamente ('.$driver.').');
     }
 
     private function mkdir(string $path, int $mode = 0755): void
     {
-        if (! is_dir($path) && ! mkdir($path, $mode, true) && ! is_dir($path)) throw new \RuntimeException('No se pudo crear '.$path);
+        if (! is_dir($path) && ! mkdir($path, $mode, true) && ! is_dir($path)) {
+            throw new \RuntimeException('No se pudo crear '.$path);
+        }
     }
 
     private function copyFile(string $source, string $dest): void
     {
         $this->mkdir(dirname($dest), 0700);
-        if (! copy($source, $dest) || hash_file('sha256', $source) !== hash_file('sha256', $dest)) throw new \RuntimeException('No se pudo copiar '.$source);
+        if (! copy($source, $dest) || hash_file('sha256', $source) !== hash_file('sha256', $dest)) {
+            throw new \RuntimeException('No se pudo copiar '.$source);
+        }
     }
 
     private function copyTree(string $source, string $dest): void
     {
         if (is_link($source)) {
-            if (! symlink(readlink($source), $dest)) throw new \RuntimeException('No se pudo respaldar enlace '.$source);
+            if (! symlink(readlink($source), $dest)) {
+                throw new \RuntimeException('No se pudo respaldar enlace '.$source);
+            }
+
             return;
         }
         if (is_dir($source)) {
@@ -814,18 +936,34 @@ CODE;
                 $this->copyTree($item->getPathname(), $dest.'/'.$item->getFilename());
             }
         } else {
-            if (! is_file($source)) throw new \RuntimeException('Archivo especial en vendor: '.$source);
+            if (! is_file($source)) {
+                throw new \RuntimeException('Archivo especial en vendor: '.$source);
+            }
             $this->copyFile($source, $dest);
         }
-        if (! chmod($dest, fileperms($source) & 0777)) throw new \RuntimeException('No se pudieron conservar permisos en respaldo.');
+        if (! chmod($dest, fileperms($source) & 0777)) {
+            throw new \RuntimeException('No se pudieron conservar permisos en respaldo.');
+        }
     }
 
     private function removeTree(string $path): void
     {
-        if (is_link($path) || is_file($path)) { if (! unlink($path)) throw new \RuntimeException('No se pudo eliminar '.$path); return; }
-        if (! is_dir($path)) return;
-        foreach (new \FilesystemIterator($path, \FilesystemIterator::SKIP_DOTS) as $item) $this->removeTree($item->getPathname());
-        if (! rmdir($path)) throw new \RuntimeException('No se pudo eliminar '.$path);
+        if (is_link($path) || is_file($path)) {
+            if (! unlink($path)) {
+                throw new \RuntimeException('No se pudo eliminar '.$path);
+            }
+
+return;
+        }
+        if (! is_dir($path)) {
+            return;
+        }
+        foreach (new \FilesystemIterator($path, \FilesystemIterator::SKIP_DOTS) as $item) {
+            $this->removeTree($item->getPathname());
+        }
+        if (! rmdir($path)) {
+            throw new \RuntimeException('No se pudo eliminar '.$path);
+        }
     }
 
     private function rotateSuccessfulRuns(string $root, int $keep): void
@@ -833,6 +971,8 @@ CODE;
         $runs = array_filter(glob($root.'/runs/run_*', GLOB_ONLYDIR) ?: [], fn ($dir) => is_file($dir.'/success'));
         rsort($runs);
         // Current run does not yet have its success marker.
-        foreach (array_slice($runs, max(0, $keep-1)) as $dir) $this->removeTree($dir);
+        foreach (array_slice($runs, max(0, $keep - 1)) as $dir) {
+            $this->removeTree($dir);
+        }
     }
 }

@@ -5,6 +5,7 @@ use App\Enums\MemberType;
 use App\Enums\QuotaStatus;
 use App\Models\Association;
 use App\Models\Member;
+use App\Services\WebRestoreGate;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -15,7 +16,7 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Artisan::command('members:sync-last-number', function () {
-    return \App\Services\WebRestoreGate::writer(function () {
+    return WebRestoreGate::writer(function () {
         $this->comment('Sincronizando last_member_number con el máximo member_number existente...');
 
         $max = (int) DB::table('members')
@@ -48,7 +49,7 @@ Artisan::command('members:sync-last-number', function () {
 })->purpose('Sincroniza last_member_number con el máximo member_number existente');
 
 Artisan::command('members:apply-overdue-baja', function () {
-    return \App\Services\WebRestoreGate::writer(function () {
+    return WebRestoreGate::writer(function () {
         $today = now()->toDateString();
 
         $members = Member::query()
@@ -72,5 +73,5 @@ Artisan::command('members:apply-overdue-baja', function () {
     });
 })->purpose('Da de baja a los socios Pendientes que han superado la fecha límite de su cuota');
 
-Schedule::command('members:apply-overdue-baja')->dailyAt('02:00')->skip(fn () => \App\Services\WebRestoreGate::active());
-Schedule::command('events:update-statuses')->dailyAt('01:00')->skip(fn () => \App\Services\WebRestoreGate::active());
+Schedule::command('members:apply-overdue-baja')->dailyAt('02:00')->skip(fn () => WebRestoreGate::active());
+Schedule::command('events:update-statuses')->dailyAt('01:00')->skip(fn () => WebRestoreGate::active());

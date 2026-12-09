@@ -11,9 +11,13 @@ use UnitEnum;
 class EnvironmentDiagnosticsPage extends Page
 {
     protected static ?string $navigationLabel = 'Diagnóstico del entorno';
+
     protected static ?string $title = 'Diagnóstico del entorno';
+
     protected static string|UnitEnum|null $navigationGroup = 'Configuración';
+
     protected static ?int $navigationSort = 91;
+
     protected string $view = 'filament.pages.environment-diagnostics';
 
     #[Locked]

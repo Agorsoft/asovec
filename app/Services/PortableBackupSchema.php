@@ -9,7 +9,9 @@ final class PortableBackupSchema
 {
     // Parents precede children. The one nullable self-reference is filled in a second pass.
     public const TABLES = ['users', 'associations', 'members', 'quota_types', 'events', 'quotas', 'registrations', 'transactions', 'notifications', 'imports', 'exports', 'failed_import_rows', 'label_templates', 'document_templates', 'document_generations', 'email_templates'];
+
     public const RUNTIME = ['sessions', 'password_reset_tokens', 'cache', 'cache_locks', 'jobs', 'job_batches', 'failed_jobs'];
+
     public const JSON_COLUMNS = ['associations.payment_methods', 'associations.role_permissions', 'failed_import_rows.data', 'document_templates.detected_variables'];
 
     private const EXPECTED_COLUMNS = [
@@ -41,8 +43,13 @@ final class PortableBackupSchema
 
     public static function identify(string $version, string $comment = ''): string
     {
-        if (stripos($version.' '.$comment, 'mariadb') !== false) return 'MariaDB';
-        if (preg_match('/\A(?:8\.0|8\.4|9\.\d+)\.\d+(?:[-+][\w. -]+)?\z/', $version) && preg_match('/mysql|ubuntu|debian|homebrew|source distribution/i', $comment)) return 'MySQL';
+        if (stripos($version.' '.$comment, 'mariadb') !== false) {
+            return 'MariaDB';
+        }
+        if (preg_match('/\A(?:8\.0|8\.4|9\.\d+)\.\d+(?:[-+][\w. -]+)?\z/', $version) && preg_match('/mysql|ubuntu|debian|homebrew|source distribution/i', $comment)) {
+            return 'MySQL';
+        }
+
         return 'Desconocido';
     }
 
@@ -51,6 +58,7 @@ final class PortableBackupSchema
         $db = DB::connection();
         $row = $db->selectOne('SELECT VERSION() AS version, @@version_comment AS version_comment');
         $version = (string) $row->version;
+
         return ['engine' => self::identify($version, (string) ($row->version_comment ?? '')), 'version' => $version];
     }
 
@@ -59,14 +67,20 @@ final class PortableBackupSchema
         $db = DB::connection();
         $name = $target->config['database'];
         $server = self::server();
-        if (! in_array($server['engine'], ['MySQL', 'MariaDB'], true)) throw new BackupSafetyException('Motor SQL no identificado como MySQL o MariaDB compatible.');
+        if (! in_array($server['engine'], ['MySQL', 'MariaDB'], true)) {
+            throw new BackupSafetyException('Motor SQL no identificado como MySQL o MariaDB compatible.');
+        }
         $native = DatabaseBackupManifest::schema($target, true);
-        if (! $native['supported']) throw new BackupSafetyException('La estructura SQL contiene objetos no admitidos por las copias portables.');
+        if (! $native['supported']) {
+            throw new BackupSafetyException('La estructura SQL contiene objetos no admitidos por las copias portables.');
+        }
         $expected = [...self::TABLES, ...self::RUNTIME, 'migrations'];
         sort($expected, SORT_STRING);
         $actual = array_map(fn ($r) => (string) $r->table_name, $db->select('SELECT TABLE_NAME AS table_name FROM information_schema.TABLES WHERE TABLE_SCHEMA = ?', [$name]));
         sort($actual, SORT_STRING);
-        if ($actual !== $expected) throw new BackupSafetyException('La lista de tablas no coincide con la estructura conocida de Asovec.');
+        if ($actual !== $expected) {
+            throw new BackupSafetyException('La lista de tablas no coincide con la estructura conocida de Asovec.');
+        }
 
         $columns = [];
         $jsonAliases = [];
@@ -74,45 +88,67 @@ final class PortableBackupSchema
             $table = (string) $column->table_name;
             $field = (string) $column->column_name;
             $json = in_array($table.'.'.$field, self::JSON_COLUMNS, true);
-            if ($json && strtolower((string) $column->data_type) === 'longtext' && $server['engine'] === 'MariaDB') $jsonAliases[$table][] = $field;
-            try { $columns[$table][$field] = self::columnSignature((array) $column, $json, $server['engine']); }
-            catch (BackupSafetyException $e) { throw new BackupSafetyException($table.'.'.$field.' ('.$column->data_type.'): '.$e->getMessage()); }
+            if ($json && strtolower((string) $column->data_type) === 'longtext' && $server['engine'] === 'MariaDB') {
+                $jsonAliases[$table][] = $field;
+            }
+            try {
+                $columns[$table][$field] = self::columnSignature((array) $column, $json, $server['engine']);
+            } catch (BackupSafetyException $e) {
+                throw new BackupSafetyException($table.'.'.$field.' ('.$column->data_type.'): '.$e->getMessage());
+            }
         }
-        foreach ($columns as &$fields) ksort($fields, SORT_STRING);
+        foreach ($columns as &$fields) {
+            ksort($fields, SORT_STRING);
+        }
         unset($fields);
         ksort($columns, SORT_STRING);
-        if (array_keys($columns) !== $expected) throw new BackupSafetyException('No se pudieron identificar todas las columnas.');
+        if (array_keys($columns) !== $expected) {
+            throw new BackupSafetyException('No se pudieron identificar todas las columnas.');
+        }
         foreach (self::EXPECTED_COLUMNS as $table => $names) {
             if (array_keys($columns[$table]) !== explode(' ', $names)) {
-                $actual = array_keys($columns[$table]); $expectedFields = explode(' ', $names);
+                $actual = array_keys($columns[$table]);
+                $expectedFields = explode(' ', $names);
                 throw new BackupSafetyException('Columnas incompatibles en '.$table.'. Adicionales: '.implode(', ', array_diff($actual, $expectedFields)).'; ausentes: '.implode(', ', array_diff($expectedFields, $actual)).'.');
             }
         }
-        if ((int) $db->selectOne('SELECT COUNT(*) AS n FROM information_schema.KEY_COLUMN_USAGE WHERE REFERENCED_TABLE_SCHEMA = ? AND TABLE_SCHEMA <> ?', [$name, $name])->n !== 0) throw new BackupSafetyException('Hay dependencias externas hacia esta base de datos. Se requiere una base exclusiva de Asovec.');
+        if ((int) $db->selectOne('SELECT COUNT(*) AS n FROM information_schema.KEY_COLUMN_USAGE WHERE REFERENCED_TABLE_SCHEMA = ? AND TABLE_SCHEMA <> ?', [$name, $name])->n !== 0) {
+            throw new BackupSafetyException('Hay dependencias externas hacia esta base de datos. Se requiere una base exclusiva de Asovec.');
+        }
 
         // MariaDB implements JSON as LONGTEXT with JSON_VALID. Reject other checks in this format.
         $checks = [];
-        foreach ($db->select("SELECT TABLE_NAME AS table_name, COUNT(*) AS n FROM information_schema.TABLE_CONSTRAINTS WHERE TABLE_SCHEMA = ? AND CONSTRAINT_TYPE = 'CHECK' GROUP BY TABLE_NAME", [$name]) as $row) $checks[$row->table_name] = (int) $row->n;
+        foreach ($db->select("SELECT TABLE_NAME AS table_name, COUNT(*) AS n FROM information_schema.TABLE_CONSTRAINTS WHERE TABLE_SCHEMA = ? AND CONSTRAINT_TYPE = 'CHECK' GROUP BY TABLE_NAME", [$name]) as $row) {
+            $checks[$row->table_name] = (int) $row->n;
+        }
         foreach ($expected as $table) {
             $aliases = $jsonAliases[$table] ?? [];
-            if (($checks[$table] ?? 0) !== count($aliases)) throw new BackupSafetyException('Hay restricciones CHECK no previstas en la estructura portable.');
+            if (($checks[$table] ?? 0) !== count($aliases)) {
+                throw new BackupSafetyException('Hay restricciones CHECK no previstas en la estructura portable.');
+            }
             if ($aliases !== []) {
                 $ddl = (array) $db->selectOne('SHOW CREATE TABLE `'.$table.'`');
                 foreach ($aliases as $field) {
-                    if (! preg_match('/CHECK\s*\(\s*json_valid\s*\(\s*`?'.preg_quote($field, '/').'`?\s*\)\s*\)/i', (string) ($ddl['Create Table'] ?? ''))) throw new BackupSafetyException('No se pudo confirmar una columna JSON de MariaDB.');
+                    if (! preg_match('/CHECK\s*\(\s*json_valid\s*\(\s*`?'.preg_quote($field, '/').'`?\s*\)\s*\)/i', (string) ($ddl['Create Table'] ?? ''))) {
+                        throw new BackupSafetyException('No se pudo confirmar una columna JSON de MariaDB.');
+                    }
                 }
             }
         }
 
         $indices = [];
         foreach ($db->select('SELECT TABLE_NAME AS table_name, INDEX_NAME AS index_name, COLUMN_NAME AS column_name, SEQ_IN_INDEX AS position, SUB_PART AS prefix_length, INDEX_TYPE AS index_type FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = ? AND NON_UNIQUE = 0 ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX', [$name]) as $index) {
-            if ($index->prefix_length !== null || ! is_string($index->column_name) || strtoupper($index->index_type) !== 'BTREE') throw new BackupSafetyException('Índice único no admitido en una copia portable.');
+            if ($index->prefix_length !== null || ! is_string($index->column_name) || strtoupper($index->index_type) !== 'BTREE') {
+                throw new BackupSafetyException('Índice único no admitido en una copia portable.');
+            }
             $indices[$index->table_name][$index->index_name][] = $index->column_name;
         }
         $unique = [];
         foreach ($expected as $table) {
             $primary = $indices[$table]['PRIMARY'] ?? [];
-            if (in_array($table, self::TABLES, true) && $primary !== ['id']) throw new BackupSafetyException('Clave primaria de datos no admitida.');
+            if (in_array($table, self::TABLES, true) && $primary !== ['id']) {
+                throw new BackupSafetyException('Clave primaria de datos no admitida.');
+            }
             $list = $indices[$table] ?? [];
             unset($list['PRIMARY']);
             $list = array_values($list);
@@ -127,8 +163,12 @@ final class PortableBackupSchema
             $table = $fk->table_name;
             $parent = $fk->ref_table;
             $self = $table === 'transactions' && $parent === $table && $fk->column_name === 'parent_transaction_id' && $fk->ref_column === 'id';
-            if ($fk->ref_schema !== $name || ! isset($rank[$table], $rank[$parent]) || (! $self && $rank[$parent] >= $rank[$table])) throw new BackupSafetyException('Dependencia entre tablas no admitida por la restauración portable.');
-            if ($self && ($columns[$table][$fk->column_name]['nullable'] ?? false) !== true) throw new BackupSafetyException('Referencia interna no anulable.');
+            if ($fk->ref_schema !== $name || ! isset($rank[$table], $rank[$parent]) || (! $self && $rank[$parent] >= $rank[$table])) {
+                throw new BackupSafetyException('Dependencia entre tablas no admitida por la restauración portable.');
+            }
+            if ($self && ($columns[$table][$fk->column_name]['nullable'] ?? false) !== true) {
+                throw new BackupSafetyException('Referencia interna no anulable.');
+            }
             $foreign[$table][$fk->constraint_name][] = [$fk->column_name, $parent, $fk->ref_column, self::rule($fk->update_rule), self::rule($fk->delete_rule)];
         }
         foreach ($foreign as &$constraints) {
@@ -139,7 +179,9 @@ final class PortableBackupSchema
         ksort($foreign, SORT_STRING);
 
         $files = [];
-        foreach (glob(database_path('migrations/*.php')) ?: [] as $file) $files[basename($file, '.php')] = hash_file('sha256', $file);
+        foreach (glob(database_path('migrations/*.php')) ?: [] as $file) {
+            $files[basename($file, '.php')] = hash_file('sha256', $file);
+        }
         ksort($files, SORT_STRING);
         $migrations = $db->table('migrations')->orderBy('migration')->pluck('migration')->all();
         if (array_keys($files) !== $migrations) {
@@ -148,11 +190,14 @@ final class PortableBackupSchema
             $duplicates = array_keys(array_filter(array_count_values($migrations), fn ($n) => $n > 1));
             $details = [];
             foreach (['Pendientes' => $missing, 'Sin archivo' => $extra, 'Duplicadas' => $duplicates] as $label => $names) {
-                if ($names !== []) $details[] = $label.': '.implode(', ', array_slice($names, 0, 5)).(count($names) > 5 ? '…' : '');
+                if ($names !== []) {
+                    $details[] = $label.': '.implode(', ', array_slice($names, 0, 5)).(count($names) > 5 ? '…' : '');
+                }
             }
             throw new BackupSafetyException('Las migraciones aplicadas no coinciden con el código. '.implode(' · ', $details));
         }
         $logical = hash('sha256', json_encode([$columns, $unique, $foreign], JSON_THROW_ON_ERROR));
+
         return [...$server, 'native_sha256' => $native['schema_sha256'], 'native_equivalent_sha256' => $native['equivalent_schema_sha256'], 'logical_sha256' => $logical, 'migrations_sha256' => hash('sha256', json_encode($files, JSON_THROW_ON_ERROR)), 'columns' => $columns];
     }
 
@@ -161,30 +206,42 @@ final class PortableBackupSchema
     {
         $type = strtolower((string) $c['data_type']);
         $extra = strtolower(trim((string) ($c['extra'] ?? '')));
-        if (! in_array($extra, ['', 'auto_increment', 'default_generated'], true) || trim((string) ($c['generation_expression'] ?? '')) !== '') throw new BackupSafetyException('Columna generada o con comportamiento automático no admitido.');
+        if (! in_array($extra, ['', 'auto_increment', 'default_generated'], true) || trim((string) ($c['generation_expression'] ?? '')) !== '') {
+            throw new BackupSafetyException('Columna generada o con comportamiento automático no admitido.');
+        }
         $signature = ['type' => $type, 'nullable' => $c['nullable'] === 'YES', 'auto_increment' => $extra === 'auto_increment'];
         if ($json) {
-            if ($type !== 'json' && ! ($engine === 'MariaDB' && $type === 'longtext')) throw new BackupSafetyException('Tipo JSON incompatible.');
+            if ($type !== 'json' && ! ($engine === 'MariaDB' && $type === 'longtext')) {
+                throw new BackupSafetyException('Tipo JSON incompatible.');
+            }
             $signature['type'] = 'json';
+
             return $signature;
         }
         if (in_array($type, ['tinyint', 'smallint', 'mediumint', 'int', 'bigint'], true)) {
-            if (! preg_match('/\A(?:tinyint|smallint|mediumint|int|bigint)(?:\(\d+\))?(?: unsigned)?\z/i', (string) $c['column_type'])) throw new BackupSafetyException('Tipo entero no admitido.');
+            if (! preg_match('/\A(?:tinyint|smallint|mediumint|int|bigint)(?:\(\d+\))?(?: unsigned)?\z/i', (string) $c['column_type'])) {
+                throw new BackupSafetyException('Tipo entero no admitido.');
+            }
             $signature['unsigned'] = str_contains(strtolower($c['column_type']), 'unsigned');
         } elseif ($type === 'decimal') {
             $signature['precision'] = (int) $c['num_precision'];
             $signature['scale'] = (int) $c['num_scale'];
             $signature['unsigned'] = str_contains(strtolower($c['column_type']), 'unsigned');
         } elseif (in_array($type, ['varchar', 'char', 'tinytext', 'text', 'mediumtext', 'longtext'], true)) {
-            if (in_array($type, ['varchar', 'char'], true)) $signature['length'] = (int) $c['char_length'];
+            if (in_array($type, ['varchar', 'char'], true)) {
+                $signature['length'] = (int) $c['char_length'];
+            }
             $signature['charset'] = strtolower((string) $c['charset']);
             $signature['collation'] = strtolower((string) $c['collation']);
-            if ($signature['charset'] !== 'utf8mb4') throw new BackupSafetyException('Juego de caracteres no admitido en el formato portable inicial.');
+            if ($signature['charset'] !== 'utf8mb4') {
+                throw new BackupSafetyException('Juego de caracteres no admitido en el formato portable inicial.');
+            }
         } elseif (in_array($type, ['date', 'datetime', 'timestamp', 'time'], true)) {
             $signature['precision'] = (int) ($c['date_precision'] ?? 0);
         } else {
             throw new BackupSafetyException('Tipo de columna no admitido por el formato portable inicial.');
         }
+
         return $signature;
     }
 

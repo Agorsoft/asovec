@@ -11,18 +11,21 @@ final class WebRestoreGate
     public static function directRequestLocked(): bool
     {
         $request = request();
+
         return $request->isMethod('POST') && $request->is('asovec/sql/restaurar')
             && is_resource($request->attributes->get(self::DIRECT_LOCK_ATTRIBUTE));
     }
 
     public static function assertDirectRequest(): void
     {
-        if (! self::directRequestLocked()) throw new BackupSafetyException('No se ha adquirido el bloqueo exclusivo de importación web.');
+        if (! self::directRequestLocked()) {
+            throw new BackupSafetyException('No se ha adquirido el bloqueo exclusivo de importación web.');
+        }
     }
 
     public static function directory(): string
     {
-        return (new DatabaseBackup())->directory();
+        return (new DatabaseBackup)->directory();
     }
 
     public static function activePath(): string
@@ -33,37 +36,56 @@ final class WebRestoreGate
     public static function active(): bool
     {
         clearstatcache(true, self::activePath());
+
         return file_exists(self::activePath()) || is_link(self::activePath());
     }
 
     public static function lock(string $name, int $mode)
     {
-        if (! in_array($name, ['http', 'launch'], true)) throw new BackupSafetyException('Bloqueo no admitido.');
+        if (! in_array($name, ['http', 'launch'], true)) {
+            throw new BackupSafetyException('Bloqueo no admitido.');
+        }
         $path = self::directory().'/.web-restore-'.$name.'.lock';
-        if (is_link($path)) throw new BackupSafetyException('Bloqueo inválido.');
+        if (is_link($path)) {
+            throw new BackupSafetyException('Bloqueo inválido.');
+        }
         // Close-on-exec: the detached worker must not inherit the launching request's lock.
         $handle = @fopen($path, 'ce');
-        if (! is_resource($handle)) throw new BackupSafetyException('No se pudo abrir el bloqueo de restauración.');
+        if (! is_resource($handle)) {
+            throw new BackupSafetyException('No se pudo abrir el bloqueo de restauración.');
+        }
         if (! @chmod($path, 0600) || ! flock($handle, $mode | LOCK_NB)) {
             fclose($handle);
+
             return null;
         }
+
         return $handle;
     }
 
     public static function unlock($handle): void
     {
-        if (is_resource($handle)) { flock($handle, LOCK_UN); fclose($handle); }
+        if (is_resource($handle)) {
+            flock($handle, LOCK_UN);
+            fclose($handle);
+        }
     }
 
     /** Scheduled writers use the same fence as requests. External writers must be stopped separately. */
     public static function writer(callable $callback): mixed
     {
         $handle = self::lock('http', LOCK_SH);
-        if (! $handle) throw new BackupSafetyException('Restauración en curso.');
+        if (! $handle) {
+            throw new BackupSafetyException('Restauración en curso.');
+        }
         try {
-            if (self::active() || app()->isDownForMaintenance()) throw new BackupSafetyException('Restauración o mantenimiento en curso.');
+            if (self::active() || app()->isDownForMaintenance()) {
+                throw new BackupSafetyException('Restauración o mantenimiento en curso.');
+            }
+
             return $callback();
-        } finally { self::unlock($handle); }
+        } finally {
+            self::unlock($handle);
+        }
     }
 }

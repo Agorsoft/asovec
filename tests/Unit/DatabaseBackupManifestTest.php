@@ -41,7 +41,9 @@ it('writes private atomic JSON and resolves a client beside the dump binary', fu
         expect(DatabaseBackupBinary::resolveClient('mysql', '', null, $dir.'/mysqldump'))->toBe($dir.'/mysql');
         expect(fn () => DatabaseBackupBinary::resolveClient('mysql', '', '/not/a/client', $dir.'/mysqldump'))->toThrow(BackupSafetyException::class);
     } finally {
-        foreach (glob($dir.'/*') ?: [] as $path) unlink($path);
+        foreach (glob($dir.'/*') ?: [] as $path) {
+            unlink($path);
+        }
         rmdir($dir);
     }
 });

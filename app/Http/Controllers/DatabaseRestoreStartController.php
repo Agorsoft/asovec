@@ -24,6 +24,7 @@ final class DatabaseRestoreStartController
                 return back()->withErrors(['restore' => 'Contraseña incorrecta.']);
             }
             $capability = $restore->queue($name, $confirmation);
+
             // Fragment is not sent to web server logs or the restored database.
             return redirect(url('/asovec/restauracion/estado').'#'.$capability)->withHeaders(['Referrer-Policy' => 'no-referrer', 'Cache-Control' => 'no-store']);
         } catch (BackupSafetyException $e) {

@@ -85,6 +85,7 @@ class DirectSaleService
     public static function historicalEvent(Event $event, Registration $record): Event
     {
         $snapshot = clone $event;
+
         return $snapshot->forceFill([
             'base_price' => $record->unit_base_price,
             'member_discount' => $record->unit_member_discount ?? 0,
@@ -147,6 +148,7 @@ class DirectSaleService
         }
         if ($original) {
             $registration->forceFill($prices);
+
             return;
         }
         $registration->forceFill($prices + [

@@ -16,6 +16,7 @@ use App\Models\Member;
 use App\Models\Registration;
 use App\Models\User;
 use App\Services\DirectSaleService;
+use Filament\Forms\Components\Select;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -199,7 +200,7 @@ test('el selector de no socios incluye socios pendientes y permite guardar la co
     Livewire::test(CreateRegistration::class)
         ->set('data.event_id', $this->campaign->id)
         ->set('data.registration_type', RegistrationType::NoSocio->value)
-        ->assertFormFieldExists('member_id', fn (\Filament\Forms\Components\Select $field): bool => array_key_exists($this->buyer->id, $field->getOptions()) && ! array_key_exists($active->id, $field->getOptions()))
+        ->assertFormFieldExists('member_id', fn (Select $field): bool => array_key_exists($this->buyer->id, $field->getOptions()) && ! array_key_exists($active->id, $field->getOptions()))
         ->set('data.member_id', $this->buyer->id)
         ->set('data.non_member_quantity', 2)
         ->call('create')
@@ -208,7 +209,6 @@ test('el selector de no socios incluye socios pendientes y permite guardar la co
 
     expect(Registration::firstOrFail()->total_amount)->toBe('46.00');
 });
-
 
 test('una venta pendiente se modifica con precios originales y libera cupos', function () {
     $this->campaign->update(['member_discount' => 3, 'companion_discount' => 2]);

@@ -17,8 +17,7 @@ class TransactionFilters
             ->whereNotNull('period_start')->whereNotNull('period_end')
             ->select(['period_start', 'period_end'])->distinct()->orderByDesc('period_start')->get()
             ->mapWithKeys(fn (Quota $quota): array => [
-                $quota->period_start->format('Y-m-d').'|'.$quota->period_end->format('Y-m-d') =>
-                    $quota->period_start->format('d/m/Y').' – '.$quota->period_end->format('d/m/Y'),
+                $quota->period_start->format('Y-m-d').'|'.$quota->period_end->format('Y-m-d') => $quota->period_start->format('d/m/Y').' – '.$quota->period_end->format('d/m/Y'),
             ])->all();
     }
 
@@ -40,6 +39,7 @@ class TransactionFilters
                     }
                     $quota->whereDate('period_start', $period[0])->whereDate('period_end', $period[1]);
                 }
+
                 return $quota;
             });
         }
@@ -64,6 +64,7 @@ class TransactionFilters
                     ->orWhere(fn (Builder $legacy) => $legacy->whereDoesntHave('childTransactions')->whereIn('source_type', $values));
             });
         }
+
         return $query;
     }
 }

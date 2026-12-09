@@ -2,13 +2,18 @@
 
 use App\Http\Controllers\AssociationSepaMandateController;
 use App\Http\Controllers\ConsentSheetController;
+use App\Http\Controllers\DatabaseBackupDownloadController;
+use App\Http\Controllers\DatabaseRestoreStartController;
 use App\Http\Controllers\DocumentTemplateGenerateController;
+use App\Http\Controllers\ExternalSqlBackupController;
 use App\Http\Controllers\HelpPdfController;
 use App\Http\Controllers\InstallerController;
 use App\Http\Controllers\LabelPrintController;
 use App\Http\Controllers\MemberImportDownloadController;
 use App\Http\Controllers\QuotaReceiptController;
 use App\Http\Controllers\RegistrationReceiptController;
+use App\Http\Controllers\UpdateStatusController;
+use App\Http\Middleware\SyncDailyStatuses;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 
@@ -44,15 +49,15 @@ Route::get('/', function () {
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::view('dashboard', 'dashboard')->name('dashboard');
-    Route::post('asovec/restauracion/iniciar', \App\Http\Controllers\DatabaseRestoreStartController::class)
+    Route::post('asovec/restauracion/iniciar', DatabaseRestoreStartController::class)
         ->middleware('throttle:5,1')->name('asovec.restore.start');
-    Route::get('asovec/copias/{name}', \App\Http\Controllers\DatabaseBackupDownloadController::class)
+    Route::get('asovec/copias/{name}', DatabaseBackupDownloadController::class)
         ->name('asovec.backups.download');
-    Route::post('asovec/sql/credencial', [\App\Http\Controllers\ExternalSqlBackupController::class, 'credential'])->middleware('throttle:5,1')->name('asovec.sql.credential');
-    Route::post('asovec/sql/verificar', [\App\Http\Controllers\ExternalSqlBackupController::class, 'preview'])->withoutMiddleware(\App\Http\Middleware\SyncDailyStatuses::class)->middleware('throttle:5,1')->name('asovec.sql.preview');
-    Route::get('asovec/sql/resumen/{name}', [\App\Http\Controllers\ExternalSqlBackupController::class, 'summary'])->where('name', 'asovec-sql-import-[a-f0-9]{32}')->withoutMiddleware(\App\Http\Middleware\SyncDailyStatuses::class)->name('asovec.sql.summary');
-    Route::post('asovec/sql/restaurar', [\App\Http\Controllers\ExternalSqlBackupController::class, 'start'])->withoutMiddleware(\App\Http\Middleware\SyncDailyStatuses::class)->middleware('throttle:5,1')->name('asovec.sql.start');
-    Route::post('asovec/sql/cancelar', [\App\Http\Controllers\ExternalSqlBackupController::class, 'discard'])->name('asovec.sql.discard');
+    Route::post('asovec/sql/credencial', [ExternalSqlBackupController::class, 'credential'])->middleware('throttle:5,1')->name('asovec.sql.credential');
+    Route::post('asovec/sql/verificar', [ExternalSqlBackupController::class, 'preview'])->withoutMiddleware(SyncDailyStatuses::class)->middleware('throttle:5,1')->name('asovec.sql.preview');
+    Route::get('asovec/sql/resumen/{name}', [ExternalSqlBackupController::class, 'summary'])->where('name', 'asovec-sql-import-[a-f0-9]{32}')->withoutMiddleware(SyncDailyStatuses::class)->name('asovec.sql.summary');
+    Route::post('asovec/sql/restaurar', [ExternalSqlBackupController::class, 'start'])->withoutMiddleware(SyncDailyStatuses::class)->middleware('throttle:5,1')->name('asovec.sql.start');
+    Route::post('asovec/sql/cancelar', [ExternalSqlBackupController::class, 'discard'])->name('asovec.sql.discard');
     Route::get('socios/{member}/consentimiento', [ConsentSheetController::class, 'show'])
         ->name('members.consent.print');
     Route::get('asociacion/{association}/mandato-sepa', AssociationSepaMandateController::class)
@@ -66,7 +71,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('etiquetas/imprimir', [LabelPrintController::class, 'generate'])
         ->name('labels.print.generate');
     // Endpoint seguro para que la interfaz consulte el estado/logs de una actualización
-    Route::get('_update-status/{runId}', [\App\Http\Controllers\UpdateStatusController::class, 'show'])
+    Route::get('_update-status/{runId}', [UpdateStatusController::class, 'show'])
         ->name('update.status');
     Route::get('documentos/plantilla/generar', DocumentTemplateGenerateController::class)
         ->name('document.template.generate');

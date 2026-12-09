@@ -18,12 +18,16 @@ final class DatabaseRestoreStatusController
             'X-Robots-Tag' => 'noindex, nofollow',
             'Content-Security-Policy' => "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
         ];
-        if (! $request->isMethod('GET')) return response('', 405, $headers);
+        if (! $request->isMethod('GET')) {
+            return response('', 405, $headers);
+        }
         $token = $request->header('X-Asovec-Status');
         if ($token !== null) {
             $status = is_string($token) ? WebDatabaseRestore::status($token) : null;
+
             return response()->json($status ?? ['error' => 'Estado no disponible.'], $status === null ? 404 : 200, $headers);
         }
+
         return response(<<<'HTML'
 <!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Asovec · Restauración</title>

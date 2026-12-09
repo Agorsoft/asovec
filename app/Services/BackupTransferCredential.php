@@ -8,7 +8,9 @@ namespace App\Services;
 final class BackupTransferCredential
 {
     public const TTL = 3600;
+
     private const PREFIX = 'ASOVEC1.';
+
     private const AAD = 'asovec-sql-transfer-v1';
 
     public static function issue(#[\SensitiveParameter] string $key, string $manifestHash): array
@@ -22,7 +24,10 @@ final class BackupTransferCredential
         $payload = json_encode(['key' => $key, 'manifest' => $manifestHash, 'expires' => $expires], JSON_THROW_ON_ERROR);
         $tag = '';
         $ciphertext = openssl_encrypt($payload, 'aes-256-gcm', $code, OPENSSL_RAW_DATA, $nonce, $tag, self::AAD, 16);
-        if ($ciphertext === false || strlen($tag) !== 16) throw new BackupSafetyException('No se pudo cifrar la credencial de traslado.');
+        if ($ciphertext === false || strlen($tag) !== 16) {
+            throw new BackupSafetyException('No se pudo cifrar la credencial de traslado.');
+        }
+
         return ['credential' => self::PREFIX.base64_encode($nonce.$tag.$ciphertext), 'code' => bin2hex($code), 'expires' => $expires];
     }
 
@@ -31,20 +36,35 @@ final class BackupTransferCredential
         $failure = 'Credencial de traslado incorrecta, caducada o no correspondiente a este manifiesto.';
         $credential = trim($credential);
         $code = trim($code);
-        if (! str_starts_with($credential, self::PREFIX) || strlen($credential) > 1024 || ! preg_match('/\A[a-fA-F0-9]{64}\z/', $code)) throw new BackupSafetyException($failure);
+        if (! str_starts_with($credential, self::PREFIX) || strlen($credential) > 1024 || ! preg_match('/\A[a-fA-F0-9]{64}\z/', $code)) {
+            throw new BackupSafetyException($failure);
+        }
         $raw = base64_decode(substr($credential, strlen(self::PREFIX)), true);
-        if ($raw === false || strlen($raw) <= 28) throw new BackupSafetyException($failure);
+        if ($raw === false || strlen($raw) <= 28) {
+            throw new BackupSafetyException($failure);
+        }
         $payload = openssl_decrypt(substr($raw, 28), 'aes-256-gcm', hex2bin($code), OPENSSL_RAW_DATA, substr($raw, 0, 12), substr($raw, 12, 16), self::AAD);
-        if ($payload === false) throw new BackupSafetyException($failure);
-        try { $data = json_decode($payload, true, 4, JSON_THROW_ON_ERROR); }
-        catch (\Throwable) { throw new BackupSafetyException($failure); }
-        if (! is_array($data) || ! is_int($data['expires'] ?? null) || $data['expires'] <= time() || $data['expires'] > time() + self::TTL || ! is_string($data['manifest'] ?? null) || ! hash_equals($data['manifest'], $manifestHash) || ! is_string($data['key'] ?? null) || $data['key'] === '' || strlen($data['key']) > 256) throw new BackupSafetyException($failure);
+        if ($payload === false) {
+            throw new BackupSafetyException($failure);
+        }
+        try {
+            $data = json_decode($payload, true, 4, JSON_THROW_ON_ERROR);
+        } catch (\Throwable) {
+            throw new BackupSafetyException($failure);
+        }
+        if (! is_array($data) || ! is_int($data['expires'] ?? null) || $data['expires'] <= time() || $data['expires'] > time() + self::TTL || ! is_string($data['manifest'] ?? null) || ! hash_equals($data['manifest'], $manifestHash) || ! is_string($data['key'] ?? null) || $data['key'] === '' || strlen($data['key']) > 256) {
+            throw new BackupSafetyException($failure);
+        }
+
         return $data['key'];
     }
 
     public static function manifestHash(string $path): string
     {
-        if (is_link($path) || ! is_file($path) || filesize($path) > 16384 || ! is_string($hash = hash_file('sha256', $path))) throw new BackupSafetyException('No se pudo identificar el manifiesto de la copia.');
+        if (is_link($path) || ! is_file($path) || filesize($path) > 16384 || ! is_string($hash = hash_file('sha256', $path))) {
+            throw new BackupSafetyException('No se pudo identificar el manifiesto de la copia.');
+        }
+
         return $hash;
     }
 }

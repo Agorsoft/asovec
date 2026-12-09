@@ -4,6 +4,8 @@ namespace App\Console\Commands;
 
 use App\Enums\EventStatus;
 use App\Models\Event;
+use App\Services\BackupSafetyException;
+use App\Services\WebRestoreGate;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
@@ -18,9 +20,10 @@ class UpdateEventStatuses extends Command
     public function handle(): int
     {
         try {
-            return \App\Services\WebRestoreGate::writer(fn () => $this->updateStatuses());
-        } catch (\App\Services\BackupSafetyException $e) {
+            return WebRestoreGate::writer(fn () => $this->updateStatuses());
+        } catch (BackupSafetyException $e) {
             $this->warn($e->getMessage());
+
             return self::FAILURE;
         }
     }

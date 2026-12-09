@@ -1,6 +1,7 @@
 <?php
 
 use App\Console\Commands\AppUpdate;
+use App\Services\DatabaseBackupBinary;
 
 // Exercise the real filesystem helpers in isolation; never use the application's files or DB.
 beforeEach(function () {
@@ -32,9 +33,13 @@ it('keeps local files not included in an incremental update and restores changed
     file_put_contents($source.'/app/Existing.php', 'new');
     file_put_contents($source.'/app/Added.php', 'added');
     $files = updaterInvoke($this->updater, 'packageFiles', $source);
-    foreach ($files as $relative => $path) updaterInvoke($this->updater, 'remember', $relative);
+    foreach ($files as $relative => $path) {
+        updaterInvoke($this->updater, 'remember', $relative);
+    }
     updaterInvoke($this->updater, 'saveJournal');
-    foreach ($files as $relative => $path) updaterInvoke($this->updater, 'installFile', $path, $relative);
+    foreach ($files as $relative => $path) {
+        updaterInvoke($this->updater, 'installFile', $path, $relative);
+    }
     expect(file_get_contents($base.'/app/Existing.php'))->toBe('new')
         ->and(file_get_contents($base.'/app/Unrelated.php'))->toBe('keep')
         ->and(file_get_contents($base.'/.env'))->toBe('private');
@@ -67,7 +72,9 @@ it('rejects unsafe archive paths', function (string $path) {
 })->with(['../outside', 'app/../../outside', '/absolute', 'C:/absolute', 'app\\bad', 'app//bad', 'app/./file']);
 
 it('rejects symbolic links in the destination', function () {
-    if (! function_exists('symlink')) $this->markTestSkipped('symlink is unavailable');
+    if (! function_exists('symlink')) {
+        $this->markTestSkipped('symlink is unavailable');
+    }
     symlink($this->fixture.'/package', $this->fixture.'/base/app/link');
     expect(fn () => updaterInvoke($this->updater, 'safeDestination', 'app/link/file.php'))->toThrow(RuntimeException::class);
 });
@@ -83,7 +90,9 @@ it('detects changed dependency manifests by content rather than mere inclusion',
 });
 
 it('extracts valid ZIPs and rejects traversal and symlinks', function () {
-    if (! class_exists(ZipArchive::class)) $this->markTestSkipped('ZIP extension is unavailable');
+    if (! class_exists(ZipArchive::class)) {
+        $this->markTestSkipped('ZIP extension is unavailable');
+    }
     $zip = new ZipArchive;
     $path = $this->fixture.'/valid.zip';
     $zip->open($path, ZipArchive::CREATE);
@@ -115,8 +124,11 @@ it('prepares private Composer directories even without a HOME variable', functio
             ->and(is_dir($env['COMPOSER_HOME']))->toBeTrue()
             ->and($env['COMPOSER_NO_INTERACTION'])->toBe('1');
     } finally {
-        if ($previous !== false) putenv('HOME='.$previous);
-        else putenv('HOME');
+        if ($previous !== false) {
+            putenv('HOME='.$previous);
+        } else {
+            putenv('HOME');
+        }
     }
 });
 
@@ -132,7 +144,6 @@ it('does not trust an installed dependency whose version differs from the lock f
     file_put_contents($base.'/vendor/composer/installed.json', json_encode(['packages' => [$package]]));
     expect(updaterInvoke($this->updater, 'vendorMatchesLock'))->toBeFalse();
 });
-
 
 it('configures PHP without creating executable files or symlinks in storage', function () {
     updaterInvoke($this->updater, 'prepareEnvironment', $this->fixture.'/run');
@@ -161,7 +172,7 @@ it('resolves backup clients from a configured absolute path or PATH', function (
     $bin = $this->fixture.'/package/mysqldump';
     file_put_contents($bin, '#!/bin/sh');
     chmod($bin, 0700);
-    expect(\App\Services\DatabaseBackupBinary::resolve('mysql', '', ['mysql' => $bin]))->toBe($bin)
-        ->and(\App\Services\DatabaseBackupBinary::resolve('mysql', dirname($bin)))->toBe($bin);
-    expect(fn () => \App\Services\DatabaseBackupBinary::resolve('mysql', dirname($bin), ['mysql' => '/missing/mysqldump']))->toThrow(RuntimeException::class);
+    expect(DatabaseBackupBinary::resolve('mysql', '', ['mysql' => $bin]))->toBe($bin)
+        ->and(DatabaseBackupBinary::resolve('mysql', dirname($bin)))->toBe($bin);
+    expect(fn () => DatabaseBackupBinary::resolve('mysql', dirname($bin), ['mysql' => '/missing/mysqldump']))->toThrow(RuntimeException::class);
 });

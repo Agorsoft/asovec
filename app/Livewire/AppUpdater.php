@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\WithFileUploads;
 
 class AppUpdater extends Component
@@ -18,7 +19,7 @@ class AppUpdater extends Component
 
     public ?string $url = null;
 
-    /** @var \Livewire\Features\SupportFileUploads\TemporaryUploadedFile|null */
+    /** @var TemporaryUploadedFile|null */
     public $package = null;
 
     #[Locked]
@@ -79,7 +80,9 @@ class AppUpdater extends Component
     public function startFromUpload(): void
     {
         abort_unless(Auth::user()?->is_admin ?? false, 403);
-        if ($this->status === 'running') return;
+        if ($this->status === 'running') {
+            return;
+        }
         if ($this->package === null || ! $this->packageReady) {
             $this->addError('package', 'Seleccione un ZIP y espere a que termine la subida.');
 
@@ -95,6 +98,7 @@ class AppUpdater extends Component
         if (! $fullPath || ! is_file($fullPath)) {
             $this->addLog('Error: no se pudo guardar el ZIP en el disco local privado.');
             $this->status = 'failed';
+
             return;
         }
 
@@ -121,7 +125,9 @@ class AppUpdater extends Component
     public function startFromUrl(): void
     {
         abort_unless(Auth::user()?->is_admin ?? false, 403);
-        if ($this->status === 'running') return;
+        if ($this->status === 'running') {
+            return;
+        }
         $this->validate(['url' => 'required|url:https', 'checksum' => $this->rules['checksum']]);
         $this->runId = date('YmdHis').'_'.bin2hex(random_bytes(4));
         $this->status = 'running';
@@ -152,7 +158,9 @@ class AppUpdater extends Component
             return;
         }
 
-        if (! preg_match('/\A[a-zA-Z0-9_-]{1,80}\z/', $this->runId)) return;
+        if (! preg_match('/\A[a-zA-Z0-9_-]{1,80}\z/', $this->runId)) {
+            return;
+        }
         $run = storage_path('app/updates/runs/run_'.$this->runId);
         $logPath = $run.'/log.txt';
         if (! file_exists($logPath)) {

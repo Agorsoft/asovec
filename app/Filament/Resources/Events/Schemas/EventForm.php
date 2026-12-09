@@ -87,7 +87,7 @@ class EventForm
                             ->inlineLabel()
                             ->extraFieldWrapperAttributes([
                                 'class' => 'wide-inline-label',
-                                ])
+                            ])
                             ->integer()
                             ->minValue(0)
                             ->default(1)
@@ -99,7 +99,7 @@ class EventForm
                             ->inlineLabel()
                             ->extraFieldWrapperAttributes([
                                 'class' => 'wide-inline-label',
-                                ])
+                            ])
                             ->integer()
                             ->minValue(0)
                             ->default(1)
@@ -112,7 +112,7 @@ class EventForm
                             ->inlineLabel(fn (Get $get): bool => self::isSale($get))
                             ->extraFieldWrapperAttributes([
                                 'class' => 'equal-inline-label',
-                                ])
+                            ])
                             ->live(debounce: 250)
                             ->numeric()
                             ->minValue(0)
@@ -192,6 +192,7 @@ class EventForm
                     ->columns(1),
             ])->columns(3);
     }
+
     protected static function isSale(Get $get): bool
     {
         return in_array($get('event_type'), [EventType::Venta, EventType::Venta->value], true);

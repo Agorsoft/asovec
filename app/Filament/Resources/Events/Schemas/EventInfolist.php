@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Events\Schemas;
 
 use App\Enums\EventStatus;
 use App\Enums\EventType;
+use App\Enums\RegistrationStatus;
 use App\Models\Event;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Section;
@@ -45,7 +46,7 @@ class EventInfolist
                             ->label('Estado')
                             ->extraEntryWrapperAttributes([
                                 'class' => 'bordered-entry',
-                                ])
+                            ])
                             ->badge()
                             ->color(fn (EventStatus $state): string => $state->color())
                             ->columnSpan(3),
@@ -53,14 +54,14 @@ class EventInfolist
                             ->label('Inicio')
                             ->extraEntryWrapperAttributes([
                                 'class' => 'bordered-entry',
-                                ])
+                            ])
                             ->date('d/m/Y')
                             ->columnSpan(3),
                         TextEntry::make('end_date')
                             ->label('Fin')
                             ->extraEntryWrapperAttributes([
                                 'class' => 'bordered-entry',
-                                ])
+                            ])
                             ->date('d/m/Y')
                             ->placeholder('—')
                             ->columnSpan(3),
@@ -68,7 +69,7 @@ class EventInfolist
                             ->label('Límite inscripción')
                             ->extraEntryWrapperAttributes([
                                 'class' => 'bordered-entry',
-                                ])
+                            ])
                             ->date('d/m/Y')
                             ->placeholder('—')
                             ->columnSpan(3),
@@ -76,7 +77,7 @@ class EventInfolist
                             ->label('Nº Acomp.')
                             ->extraEntryWrapperAttributes([
                                 'class' => 'bordered-entry',
-                                ])
+                            ])
                             ->visible(fn (Event $record): bool => $record->event_type !== EventType::Venta)
                             ->columnSpan(2),
                         TextEntry::make('max_member_units')
@@ -84,7 +85,7 @@ class EventInfolist
                             ->inlineLabel()
                             ->extraEntryWrapperAttributes([
                                 'class' => 'wide-inline-label bordered-entry',
-                                ])
+                            ])
                             ->visible(fn (Event $record): bool => $record->event_type === EventType::Venta)
                             ->columnSpan(4),
                         TextEntry::make('max_companion_units')
@@ -92,7 +93,7 @@ class EventInfolist
                             ->inlineLabel()
                             ->extraEntryWrapperAttributes([
                                 'class' => 'wide-inline-label bordered-entry',
-                                ])
+                            ])
                             ->visible(fn (Event $record): bool => $record->event_type === EventType::Venta)
                             ->columnSpan(4),
                         TextEntry::make('base_price')
@@ -100,35 +101,35 @@ class EventInfolist
                             ->inlineLabel(fn (Event $record): bool => $record->event_type === EventType::Venta)
                             ->extraEntryWrapperAttributes([
                                 'class' => 'equal-inline-label bordered-entry',
-                                ])
+                            ])
                             ->money('EUR')
                             ->columnSpan(fn (Event $record): int => $record->event_type === EventType::Venta ? 4 : 2),
                         TextEntry::make('member_discount')
                             ->label('Bonif. Socio')
                             ->extraEntryWrapperAttributes([
                                 'class' => 'bordered-entry',
-                                ])
+                            ])
                             ->money('EUR')
                             ->columnSpan(fn (Event $record): int => $record->event_type === EventType::Venta ? 3 : 2),
                         TextEntry::make('companion_discount')
                             ->label('Bonif. Acomp.')
                             ->extraEntryWrapperAttributes([
                                 'class' => 'bordered-entry',
-                                ])
+                            ])
                             ->money('EUR')
                             ->columnSpan(fn (Event $record): int => $record->event_type === EventType::Venta ? 3 : 2),
                         TextEntry::make('companion_surcharge')
                             ->label('Rec. Acomp.')
                             ->extraEntryWrapperAttributes([
                                 'class' => 'bordered-entry',
-                                ])
+                            ])
                             ->money('EUR')
                             ->columnSpan(fn (Event $record): int => $record->event_type === EventType::Venta ? 3 : 2),
                         TextEntry::make('non_member_surcharge')
                             ->label('Rec. No Socio')
                             ->extraEntryWrapperAttributes([
                                 'class' => 'bordered-entry',
-                                ])
+                            ])
                             ->money('EUR')
                             ->columnSpan(fn (Event $record): int => $record->event_type === EventType::Venta ? 3 : 2),
                     ])
@@ -137,9 +138,9 @@ class EventInfolist
                 Section::make('Bonificaciones concedidas')
                     ->schema([
                         TextEntry::make('confirmed_discounts')->label('Inscripciones confirmadas')->money('EUR')
-                            ->state(fn (Event $record): float => (float) $record->registrations()->where('status', \App\Enums\RegistrationStatus::Confirmada->value)->sum('discount_amount')),
+                            ->state(fn (Event $record): float => (float) $record->registrations()->where('status', RegistrationStatus::Confirmada->value)->sum('discount_amount')),
                         TextEntry::make('pending_discounts')->label('Inscripciones pendientes')->money('EUR')
-                            ->state(fn (Event $record): float => (float) $record->registrations()->where('status', \App\Enums\RegistrationStatus::Pendiente->value)->sum('discount_amount')),
+                            ->state(fn (Event $record): float => (float) $record->registrations()->where('status', RegistrationStatus::Pendiente->value)->sum('discount_amount')),
                     ])->columns(2)->columnSpanFull(),
                 Section::make('Resumen de ventas')
                     ->visible(fn (Event $record): bool => $record->event_type === EventType::Venta)
@@ -150,12 +151,12 @@ class EventInfolist
                                 $quantities = ['member_quantity' => 0, 'companion_quantity' => 0, 'non_member_quantity' => 0];
                                 $collected = 0;
                                 $pending = 0;
-                                foreach ($record->registrations()->where('status', '!=', \App\Enums\RegistrationStatus::Cancelada->value)->get() as $sale) {
+                                foreach ($record->registrations()->where('status', '!=', RegistrationStatus::Cancelada->value)->get() as $sale) {
                                     $sale->setRelation('event', $record);
                                     foreach ($sale->saleQuantities() as $field => $count) {
                                         $quantities[$field] += $count;
                                     }
-                                    if ($sale->status === \App\Enums\RegistrationStatus::Confirmada) {
+                                    if ($sale->status === RegistrationStatus::Confirmada) {
                                         $collected += (float) $sale->total_amount;
                                     } else {
                                         $pending += (float) $sale->total_amount;

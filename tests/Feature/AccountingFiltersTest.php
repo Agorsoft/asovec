@@ -1,12 +1,19 @@
 <?php
 
+use App\Enums\EventType;
+use App\Enums\PaymentPeriod;
 use App\Enums\QuotaStatus;
+use App\Enums\RegistrationStatus;
+use App\Enums\RegistrationType;
 use App\Enums\TransactionSourceType;
 use App\Enums\TransactionType;
+use App\Models\Event;
 use App\Models\Member;
 use App\Models\Quota;
 use App\Models\QuotaType;
+use App\Models\Registration;
 use App\Models\Transaction;
+use App\Services\EventRegistrationCsv;
 use App\Services\TransactionFilters;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
@@ -14,14 +21,15 @@ uses(RefreshDatabase::class);
 
 test('filtra cuotas por tipo y periodo real independientemente de fecha contable', function () {
     $member = Member::factory()->create();
-    $type = QuotaType::factory()->create(['period_type' => \App\Enums\PaymentPeriod::Anual]);
-    $otherType = QuotaType::factory()->create(['period_type' => \App\Enums\PaymentPeriod::Anual]);
+    $type = QuotaType::factory()->create(['period_type' => PaymentPeriod::Anual]);
+    $otherType = QuotaType::factory()->create(['period_type' => PaymentPeriod::Anual]);
     $create = function ($quotaType, $year) use ($member) {
         $quota = Quota::query()->create([
             'member_id' => $member->id, 'quota_type_id' => $quotaType->id,
             'period_start' => "$year-01-01", 'period_end' => "$year-12-31",
             'amount' => 30, 'status' => QuotaStatus::Pendiente,
         ]);
+
         return Transaction::factory()->create([
             'reference_type' => Quota::class, 'reference_id' => $quota->id,
             'source_type' => TransactionSourceType::Cuota, 'type' => TransactionType::Ingreso,
@@ -51,15 +59,15 @@ test('al cambiar origen se ignoran los detalles incompatibles', function () {
 });
 
 test('exportacion de evento contiene importes espanoles y totales', function () {
-    $event = new \App\Models\Event(['event_type' => \App\Enums\EventType::Venta, 'name' => 'Lotería']);
-    $registration = new \App\Models\Registration([
-        'registration_number' => 'VNT-1', 'registration_type' => \App\Enums\RegistrationType::Socio,
-        'status' => \App\Enums\RegistrationStatus::Pendiente,
+    $event = new Event(['event_type' => EventType::Venta, 'name' => 'Lotería']);
+    $registration = new Registration([
+        'registration_number' => 'VNT-1', 'registration_type' => RegistrationType::Socio,
+        'status' => RegistrationStatus::Pendiente,
         'amount' => 1250.50, 'discount_amount' => 3, 'surcharge_amount' => 6,
         'member_quantity' => 1, 'companion_quantity' => 0, 'non_member_quantity' => 2,
     ]);
     $registration->setRelation('member', null)->setRelation('sponsorMember', null);
-    $response = \App\Services\EventRegistrationCsv::download($event, collect([$registration]));
+    $response = EventRegistrationCsv::download($event, collect([$registration]));
     ob_start();
     try {
         $response->sendContent();
@@ -72,20 +80,20 @@ test('exportacion de evento contiene importes espanoles y totales', function () 
 });
 
 test('exportacion ordena socios antes de otros participantes por apellidos y nombre', function () {
-    $event = new \App\Models\Event(['name' => 'Salida']);
+    $event = new Event(['name' => 'Salida']);
     $make = function ($number, $type, $first, $last) {
-        $record = new \App\Models\Registration([
+        $record = new Registration([
             'registration_number' => $number, 'registration_type' => $type,
-            'status' => \App\Enums\RegistrationStatus::Pendiente,
+            'status' => RegistrationStatus::Pendiente,
             'amount' => 10, 'discount_amount' => 0, 'surcharge_amount' => 0,
         ]);
         $record->setRelation('member', new Member(['first_name' => $first, 'last_name' => $last]));
-        $record->setRelation('sponsorMember', $type === \App\Enums\RegistrationType::Acompanante
+        $record->setRelation('sponsorMember', $type === RegistrationType::Acompanante
             ? new Member(['first_name' => 'Luis', 'last_name' => 'Vidal']) : null);
 
         return $record;
     };
-    $type = \App\Enums\RegistrationType::class;
+    $type = RegistrationType::class;
     $records = collect([
         $make('N1', $type::NoSocio, 'Ana', 'Alonso'),
         $make('S2', $type::Socio, 'Zoe', 'Vidal'),
@@ -93,7 +101,7 @@ test('exportacion ordena socios antes de otros participantes por apellidos y nom
         $make('S1', $type::Socio, 'Ana', 'Vidal'),
         $make('S0', $type::Socio, 'Luis', 'Gil'),
     ]);
-    $response = \App\Services\EventRegistrationCsv::download($event, $records);
+    $response = EventRegistrationCsv::download($event, $records);
     ob_start();
     try {
         $response->sendContent();

@@ -11,9 +11,13 @@ final class DatabaseNativeConnection
     public const IDENTITY_SQL = 'SELECT JSON_ARRAY(DATABASE(), @@hostname, @@port, @@version, CURRENT_USER(), @@server_id, @@socket) AS backup_identity';
 
     public readonly array $config;
+
     public readonly string $driver;
+
     public readonly string $path;
+
     public readonly string $fingerprint;
+
     private array $arguments;
 
     public function __construct()
@@ -71,6 +75,7 @@ final class DatabaseNativeConnection
             'MYSQL_TEST_LOGIN_FILE' => storage_path('app/private/asovec-backups/.no-mysql-login-file'),
         ]);
         $process->setTimeout($timeout);
+
         return $process;
     }
 
@@ -100,6 +105,7 @@ final class DatabaseNativeConnection
         if (! str_contains(strtolower($probe->getOutput()), 'mariadb')) {
             array_push($command, '--no-tablespaces', '--set-gtid-purged=OFF');
         }
+
         return [...$command, '--', (string) $this->config['database']];
     }
 }

@@ -4,9 +4,9 @@ namespace App\Services;
 
 use App\Enums\EventType;
 use App\Enums\RegistrationType;
-use Collator;
 use App\Models\Event;
 use App\Models\Registration;
+use Collator;
 use Illuminate\Support\Collection;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 

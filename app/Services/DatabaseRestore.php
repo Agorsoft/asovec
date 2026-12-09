@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use Illuminate\Support\Facades\DB;
-use Symfony\Component\Process\Process;
 
 /** Native local restore stays CLI-only; external web import is permitted under the exclusive request fence. */
 final class DatabaseRestore
@@ -19,7 +18,9 @@ final class DatabaseRestore
     {
         if ($directWeb) {
             WebRestoreGate::assertDirectRequest();
-            if (! WebRestoreGate::active()) throw new BackupSafetyException('Falta el registro activo de importación web.');
+            if (! WebRestoreGate::active()) {
+                throw new BackupSafetyException('Falta el registro activo de importación web.');
+            }
         }
         if ((! $directWeb && PHP_SAPI !== 'cli') || config('app.maintenance.driver', 'file') !== 'file' || ! app()->isDownForMaintenance()) {
             throw new BackupSafetyException('Se requiere terminal y modo mantenimiento local (php artisan down). Detenga también todos los procesos que escriban en la base de datos.');
@@ -29,12 +30,17 @@ final class DatabaseRestore
     private function inspect(string $name, DatabaseNativeConnection $target, bool $compareSchema = true): array
     {
         $path = $this->backups->path($name);
-        if ($path === null) throw new BackupSafetyException('Copia inexistente o nombre inválido.');
+        if ($path === null) {
+            throw new BackupSafetyException('Copia inexistente o nombre inválido.');
+        }
         $data = DatabaseBackupManifest::read($path);
         if (! self::compatibleVersion($data['app_version'] ?? null, AppVersion::installed()) || ($data['driver'] ?? null) !== $target->driver || ($data['target_sha256'] ?? null) !== $target->fingerprint || ($data['supported'] ?? false) !== true) {
             throw new BackupSafetyException('Copia incompatible: versión, instalación, servidor o estructura no admitidos.');
         }
-        if ($compareSchema) $this->assertSchema($target, $data);
+        if ($compareSchema) {
+            $this->assertSchema($target, $data);
+        }
+
         return [$data, DatabaseBackupManifest::verifiedInput($path, $data)];
     }
 
@@ -56,8 +62,10 @@ final class DatabaseRestore
     public function check(string $name): void
     {
         $this->backups->exclusive(function () use ($name): void {
-            if ($this->backups->hasPendingRestore()) throw new BackupSafetyException('Hay una restauración sin finalizar.');
-            $target = new DatabaseNativeConnection();
+            if ($this->backups->hasPendingRestore()) {
+                throw new BackupSafetyException('Hay una restauración sin finalizar.');
+            }
+            $target = new DatabaseNativeConnection;
             $target->assertClientTarget();
             [, $file] = $this->inspect($name, $target);
             fclose($file);
@@ -73,14 +81,19 @@ final class DatabaseRestore
     private function readPending(): array
     {
         $path = $this->pending();
-        if (is_link($path) || ! is_file($path) || filesize($path) > 16384) throw new BackupSafetyException('No hay un registro de recuperación válido.');
+        if (is_link($path) || ! is_file($path) || filesize($path) > 16384) {
+            throw new BackupSafetyException('No hay un registro de recuperación válido.');
+        }
         $entry = json_decode(file_get_contents($path), true, 16, JSON_THROW_ON_ERROR);
-        if (! is_array($entry)) throw new BackupSafetyException('Registro de recuperación inválido.');
+        if (! is_array($entry)) {
+            throw new BackupSafetyException('Registro de recuperación inválido.');
+        }
         $hmac = $entry['hmac'] ?? null;
         unset($entry['hmac']);
         if (! is_string($hmac) || ! hash_equals(DatabaseBackupManifest::sign($entry, DatabaseBackupManifest::key()), $hmac) || ! preg_match('/\A[a-f0-9]{32}\z/', $entry['id'] ?? '')) {
             throw new BackupSafetyException('Registro de recuperación no autenticado.');
         }
+
         return $entry;
     }
 
@@ -89,7 +102,10 @@ final class DatabaseRestore
         $entry['status'] = $status;
         $entry['finished_at'] = gmdate(DATE_ATOM);
         DatabaseBackupManifest::write($this->backups->directory().'/.restore-'.$entry['id'].'.json', $entry);
-        if (! unlink($this->pending())) throw new BackupSafetyException('No se pudo cerrar el registro. Mantenga el mantenimiento y revise la recuperación.');
+        if (! unlink($this->pending())) {
+            throw new BackupSafetyException('No se pudo cerrar el registro. Mantenga el mantenimiento y revise la recuperación.');
+        }
+
         return $entry;
     }
 
@@ -97,7 +113,9 @@ final class DatabaseRestore
     {
         $this->requireMaintenance($directWeb);
         $target->assertClientTarget();
-        if (! rewind($file)) throw new BackupSafetyException('No se pudo leer la copia.');
+        if (! rewind($file)) {
+            throw new BackupSafetyException('No se pudo leer la copia.');
+        }
         // Never allow reconnect, LOCAL INFILE or shell client commands; never use --force.
         $process = $target->process($target->clientCommand(), 3000);
         $process->setInput($file);
@@ -108,27 +126,38 @@ final class DatabaseRestore
                 $process->clearErrorOutput();
             });
         } finally {
-            if ($process->isRunning()) $process->stop(1);
+            if ($process->isRunning()) {
+                $process->stop(1);
+            }
         }
-        if (! $process->isSuccessful()) throw new BackupSafetyException('El cliente SQL no completó la restauración.');
+        if (! $process->isSuccessful()) {
+            throw new BackupSafetyException('El cliente SQL no completó la restauración.');
+        }
         DB::purge();
-        $fresh = new DatabaseNativeConnection();
-        if ($fresh->fingerprint !== $target->fingerprint) throw new BackupSafetyException('La conexión cambió durante la restauración.');
+        $fresh = new DatabaseNativeConnection;
+        if ($fresh->fingerprint !== $target->fingerprint) {
+            throw new BackupSafetyException('La conexión cambió durante la restauración.');
+        }
         $this->assertSchema($fresh, $data);
     }
 
     public function restore(string $name, string $confirmation, ?callable $progress = null, ?callable $afterImport = null): array
     {
         $this->requireMaintenance();
+
         return $this->backups->exclusive(function ($create) use ($name, $confirmation, $progress, $afterImport): array {
-            if ($this->backups->hasPendingRestore()) throw new BackupSafetyException('Hay una restauración sin finalizar. Utilice --recover.');
-            $target = new DatabaseNativeConnection();
+            if ($this->backups->hasPendingRestore()) {
+                throw new BackupSafetyException('Hay una restauración sin finalizar. Utilice --recover.');
+            }
+            $target = new DatabaseNativeConnection;
             $this->confirm($target, $confirmation);
             $target->assertClientTarget();
             [$data, $input] = $this->inspect($name, $target);
             try {
                 return $this->restorePrepared($target, $name, $create, fn () => $this->import($target, $data, $input), $progress, $afterImport);
-            } finally { fclose($input); }
+            } finally {
+                fclose($input);
+            }
         }, true);
     }
 
@@ -136,21 +165,33 @@ final class DatabaseRestore
     public function restoreExternal(string $name, string $confirmation, ExternalSqlBackup $external, ?callable $progress = null, ?callable $afterImport = null, bool $directWeb = false): array
     {
         $this->requireMaintenance($directWeb);
+
         return $this->backups->exclusive(function ($create) use ($name, $confirmation, $external, $progress, $afterImport, $directWeb): array {
-            if ($this->backups->hasPendingRestore()) throw new BackupSafetyException('Hay una restauración sin finalizar. Utilice --recover.');
-            $target = new DatabaseNativeConnection();
+            if ($this->backups->hasPendingRestore()) {
+                throw new BackupSafetyException('Hay una restauración sin finalizar. Utilice --recover.');
+            }
+            $target = new DatabaseNativeConnection;
             $this->confirm($target, $confirmation);
             $target->assertClientTarget();
             [$stage, $files, $schema] = $external->openStage($name, $target);
             try {
-                if ($directWeb) $external->assertWebSize($stage);
+                if ($directWeb) {
+                    $external->assertWebSize($stage);
+                }
+
                 return $this->restorePrepared($target, $name, $create, function () use ($external, $stage, $files, $schema, $target, $directWeb): void {
                     $external->apply($stage, $files, $schema, $directWeb);
-                    $fresh = new DatabaseNativeConnection();
-                    if ($fresh->fingerprint !== $target->fingerprint) throw new BackupSafetyException('La conexión cambió durante la importación SQL externa.');
+                    $fresh = new DatabaseNativeConnection;
+                    if ($fresh->fingerprint !== $target->fingerprint) {
+                        throw new BackupSafetyException('La conexión cambió durante la importación SQL externa.');
+                    }
                     $fresh->assertClientTarget();
                 }, $progress, $afterImport, $directWeb);
-            } finally { foreach ($files as $file) fclose($file); }
+            } finally {
+                foreach ($files as $file) {
+                    fclose($file);
+                }
+            }
         }, true);
     }
 
@@ -182,33 +223,46 @@ final class DatabaseRestore
                 } catch (\Throwable) {
                     throw new BackupSafetyException('Restauración y recuperación automática fallidas. Mantenga el mantenimiento. Ejecute --recover tras resolver la causa. Copia previa: '.$prior);
                 }
+
                 return $this->finish($entry, 'rolled_back');
             }
+
             return $this->finish($entry, 'restored');
         } finally {
-            if (is_resource($priorInput)) fclose($priorInput);
+            if (is_resource($priorInput)) {
+                fclose($priorInput);
+            }
         }
     }
 
     private function reportProgress(?callable $progress, string $phase, ?string $prior = null): void
     {
         // A failed progress write must never interrupt the import or the recovery path.
-        try { if ($progress !== null) $progress($phase, $prior); } catch (\Throwable) {}
+        try {
+            if ($progress !== null) {
+                $progress($phase, $prior);
+            }
+        } catch (\Throwable) {
+        }
     }
 
     public function recover(string $confirmation): array
     {
         $this->requireMaintenance();
+
         return $this->backups->exclusive(function () use ($confirmation): array {
             $entry = $this->readPending();
-            $target = new DatabaseNativeConnection();
+            $target = new DatabaseNativeConnection;
             $this->confirm($target, $confirmation);
-            if ($target->fingerprint !== $entry['target_sha256']) throw new BackupSafetyException('La instalación no coincide con el registro de recuperación.');
+            if ($target->fingerprint !== $entry['target_sha256']) {
+                throw new BackupSafetyException('La instalación no coincide con el registro de recuperación.');
+            }
             // A failed import may have left an incomplete schema. Only the authenticated
             // pre-restore backup in the journal is eligible for this exception.
             [$data, $file] = $this->inspect($entry['prior'], $target, false);
             try {
                 $this->import($target, $data, $file);
+
                 return $this->finish($entry, 'recovered');
             } finally {
                 fclose($file);
@@ -218,6 +272,8 @@ final class DatabaseRestore
 
     private function confirm(DatabaseNativeConnection $target, string $confirmation): void
     {
-        if (! hash_equals('RESTAURAR '.$target->config['database'], $confirmation)) throw new BackupSafetyException('Confirmación incorrecta.');
+        if (! hash_equals('RESTAURAR '.$target->config['database'], $confirmation)) {
+            throw new BackupSafetyException('Confirmación incorrecta.');
+        }
     }
 }

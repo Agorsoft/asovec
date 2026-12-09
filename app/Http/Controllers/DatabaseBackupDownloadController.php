@@ -23,8 +23,13 @@ final class DatabaseBackupDownloadController
         abort_if($path === null, 404);
         $file = @fopen($path, 'rb');
         abort_unless(is_resource($file), 404);
+
         return response()->streamDownload(static function () use ($file): void {
-            try { fpassthru($file); } finally { fclose($file); }
+            try {
+                fpassthru($file);
+            } finally {
+                fclose($file);
+            }
         }, $name, ['Content-Type' => 'application/octet-stream', 'Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff']);
     }
 }

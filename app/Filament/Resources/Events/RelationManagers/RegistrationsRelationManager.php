@@ -4,30 +4,30 @@ namespace App\Filament\Resources\Events\RelationManagers;
 
 use App\Enums\EventType;
 use App\Enums\RegistrationStatus;
-use App\Filament\Resources\Registrations\RegistrationResource;
 use App\Enums\RegistrationType;
-use App\Models\Registration;
+use App\Filament\Resources\Registrations\RegistrationResource;
 use App\Models\Member;
-use Filament\Actions\BulkActionGroup;
-use Filament\Actions\Action;
+use App\Models\Registration;
 use App\Services\EventRegistrationCsv;
+use Filament\Actions\Action;
+use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
+use Filament\Forms\Components\Select;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\FontWeight;
-use Filament\Tables\Columns\TextColumn;
-use Filament\Tables\Filters\Filter;
-use Filament\Forms\Components\Select;
 use Filament\Tables\Columns\Summarizers\Sum;
 use Filament\Tables\Columns\Summarizers\Summarizer;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\Filter;
+use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
-use Filament\Tables\Table;
 
 class RegistrationsRelationManager extends RelationManager
 {

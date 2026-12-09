@@ -2,8 +2,8 @@
 
 namespace App\Filament\Resources\Events\Pages;
 
-use App\Filament\Resources\Events\EventResource;
 use App\Enums\RegistrationStatus;
+use App\Filament\Resources\Events\EventResource;
 use App\Services\EventRegistrationCsv;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;

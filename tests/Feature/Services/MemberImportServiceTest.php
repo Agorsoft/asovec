@@ -3,19 +3,27 @@
 use App\Enums\Gender;
 use App\Enums\MemberStatus;
 use App\Enums\PaymentMethod;
+use App\Enums\PaymentPeriod;
 use App\Enums\QuotaStatus;
 use App\Models\Association;
 use App\Models\Member;
 use App\Models\Quota;
 use App\Models\QuotaType;
 use App\Services\MemberImportService;
+use Carbon\Carbon;
 use Illuminate\Validation\ValidationException;
 
 describe('MemberImportService', function () {
     beforeEach(function () {
+        $this->travelTo(Carbon::parse('2026-05-15 12:00:00'));
+
         Member::query()->delete();
         QuotaType::query()->delete();
         Association::query()->delete();
+    });
+
+    afterEach(function () {
+        $this->travelBack();
     });
 
     describe('import', function () {
@@ -85,7 +93,11 @@ describe('MemberImportService', function () {
         });
 
         it('sets member status to Activo when last_paid_date is provided', function () {
-            QuotaType::factory()->create();
+            QuotaType::factory()->create([
+                'period_type' => PaymentPeriod::Mensual,
+                'period_reference_date' => null,
+                'align_period_start' => false,
+            ]);
 
             $rows = [
                 [
@@ -534,8 +546,11 @@ describe('MemberImportService', function () {
         });
 
         it('accepts spanish date format dd/mm/YYYY', function () {
-            QuotaType::factory()->create();
-
+            QuotaType::factory()->create([
+                'period_type' => PaymentPeriod::Mensual,
+                'period_reference_date' => null,
+                'align_period_start' => false,
+            ]);
             $rows = [
                 [
                     'member_number' => '0001',
@@ -577,8 +592,11 @@ describe('MemberImportService', function () {
         });
 
         it('imports multiple valid members with mixed payment status', function () {
-            QuotaType::factory()->create();
-
+            QuotaType::factory()->create([
+                'period_type' => PaymentPeriod::Mensual,
+                'period_reference_date' => null,
+                'align_period_start' => false,
+            ]);
             $rows = [
                 [
                     'member_number' => '0001',

@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class Event extends Model
 {
@@ -69,7 +70,7 @@ class Event extends Model
             foreach (['member_discount', 'companion_discount'] as $field) {
                 $discount = (float) ($event->{$field} ?? 0);
                 if ($discount < 0 || $discount > (float) $event->base_price) {
-                    throw \Illuminate\Validation\ValidationException::withMessages([$field => 'La bonificación debe estar entre cero y el precio base.']);
+                    throw ValidationException::withMessages([$field => 'La bonificación debe estar entre cero y el precio base.']);
                 }
             }
         });
@@ -84,7 +85,7 @@ class Event extends Model
 
         static::updating(function (self $event): void {
             if ($event->isDirty('event_type') && $event->registrations()->exists()) {
-                throw \Illuminate\Validation\ValidationException::withMessages(['event_type' => 'No se puede cambiar el tipo de un evento con inscripciones.']);
+                throw ValidationException::withMessages(['event_type' => 'No se puede cambiar el tipo de un evento con inscripciones.']);
             }
         });
 

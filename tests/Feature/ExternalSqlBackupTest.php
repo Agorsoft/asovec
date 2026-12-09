@@ -2,6 +2,7 @@
 
 use App\Models\User;
 use App\Services\ExternalSqlBackup;
+use App\Services\WebRestoreGate;
 
 it('always resets imported authentication secrets while preserving password hashes', function () {
     $row = ['id' => '1', 'password' => 'original-hash', 'is_admin' => '1', 'remember_token' => 'old', 'two_factor_secret' => 'invalid-ciphertext', 'two_factor_recovery_codes' => 'old', 'two_factor_confirmed_at' => '2026-01-01'];
@@ -30,7 +31,6 @@ it('protects transfer credential issuance with administrator authentication and 
     expect(session()->getOldInput('password'))->toBeNull();
 });
 
-
 it('separates the credential error for a selected backup from external import errors', function () {
     $this->actingAs(User::factory()->create(['is_admin' => true]));
     $name = 'asovec-20261208-000000-0123456789abcdef.sql';
@@ -48,5 +48,5 @@ it('returns a safe JSON verification failure without flashing secrets', function
 it('rejects unauthorized external confirmation without creating a web restoration', function () {
     $this->actingAs(User::factory()->create(['is_admin' => false]));
     $this->postJson(route('asovec.sql.start'), [])->assertForbidden();
-    expect(\App\Services\WebRestoreGate::active())->toBeFalse();
+    expect(WebRestoreGate::active())->toBeFalse();
 });

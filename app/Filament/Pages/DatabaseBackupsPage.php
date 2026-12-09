@@ -6,18 +6,22 @@ use App\Services\BackupSafetyException;
 use App\Services\DatabaseBackup;
 use App\Services\DatabaseRestore;
 use App\Services\WebDatabaseRestore;
-use Illuminate\Support\Facades\DB;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use UnitEnum;
 
 class DatabaseBackupsPage extends Page
 {
     protected static ?string $navigationLabel = 'Copias de seguridad';
+
     protected static ?string $title = 'Copias de seguridad de la base de datos';
+
     protected static string|UnitEnum|null $navigationGroup = 'Configuración';
+
     protected static ?int $navigationSort = 90;
+
     protected string $view = 'filament.pages.database-backups';
 
     public static function canAccess(): bool
@@ -38,12 +42,17 @@ class DatabaseBackupsPage extends Page
     public function restoreHistory(): array
     {
         abort_unless(static::canAccess(), 403);
-        try { return WebDatabaseRestore::history(); } catch (\Throwable) { return []; }
+        try {
+            return WebDatabaseRestore::history();
+        } catch (\Throwable) {
+            return [];
+        }
     }
 
     public function restoreDatabaseName(): string
     {
         abort_unless(static::canAccess(), 403);
+
         return DB::connection()->getDatabaseName();
     }
 
@@ -76,7 +85,9 @@ class DatabaseBackupsPage extends Page
     {
         abort_unless(static::canAccess(), 403);
         try {
-            if (! app(DatabaseBackup::class)->delete($name)) throw new \RuntimeException();
+            if (! app(DatabaseBackup::class)->delete($name)) {
+                throw new \RuntimeException;
+            }
             Notification::make()->title('Copia eliminada')->success()->send();
         } catch (\Throwable) {
             Notification::make()->title('No se pudo eliminar la copia')->danger()->send();
