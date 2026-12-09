@@ -31,7 +31,7 @@ No se exige Hostinger, Valet ni DBngin. Se utilizan `PATH`, directorios estánda
 
 Sin migraciones ni cambios en Composer/Vite. Las copias autenticadas 1.5.0 y 1.5.1 de la misma instalación son admisibles desde 1.6.0 si pasan las comprobaciones originales de firma, estructura, migraciones y destino. No se admiten SQL externos ni copias no autenticadas. Se conservan las exportaciones CSV existentes de Eventos y Contabilidad y la importación inicial de socios. No se agrega intercambio selectivo de socios/cuotas.
 
-La versión 1.6.1 se reserva para exportar e importar copias portables de base de datos en otras instalaciones, con verificación de origen, claves, compatibilidad y sustitución del destino. La 1.6.2 ampliará el mecanismo a archivos de la asociación y recuperación integral, en origen y destino, manteniendo la configuración técnica local y evitando arrastrar sesiones y trabajos pendientes. Ambas pendientes de implementación y pruebas.
+Nota de actualización: la versión 1.6.1 incorpora importación SQL externa autenticada. Consulte [la guía de copias SQL 1.6.1](copias-portables-1.6.1.md). Los archivos físicos siguen fuera del alcance del SQL; su recuperación integral queda como posible evolución posterior.
 
 ## Validación
 

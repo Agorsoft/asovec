@@ -9,12 +9,14 @@
 
     <p class="text-sm text-slate-600 dark:text-slate-400">Admite ZIP completos y parciales. Durante la instalación el sitio puede mostrar temporalmente mantenimiento (503); no reinicie la actualización. Utilice paquetes de confianza y conserve una copia externa de archivos y base de datos.</p>
 
+    <fieldset class="space-y-6" x-data="{ uploading: false, ready: false, uploadError: false, progress: 0 }"
+        wire:loading.attr="disabled" wire:target="startFromUpload,startFromUrl">
     <div class="space-y-2">
         <label class="block text-sm font-medium text-slate-700 dark:text-slate-300">Actualizar desde URL pública</label>
         <div class="flex gap-3">
             <input type="text" wire:model.lazy="url" placeholder="https://mi-servidor/updates/app-20260530.zip" class="border rounded-md px-3 py-2 w-2/3 focus:outline-none focus:ring-2 focus:ring-sky-300 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 border-gray-300 dark:border-gray-600 dark:placeholder:text-gray-500" />
             <input type="text" wire:model.lazy="checksum" placeholder="Checksum SHA256 (opcional)" class="border rounded-md px-3 py-2 w-1/3 focus:outline-none focus:ring-2 focus:ring-sky-300 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 border-gray-300 dark:border-gray-600 dark:placeholder:text-gray-500" />
-            <button wire:click="startFromUrl" wire:loading.attr="disabled" wire:target="startFromUrl,startFromUpload" class="ml-2 inline-flex items-center gap-2 bg-sky-600 hover:bg-sky-700 text-white rounded-md px-4 py-2 text-sm">
+            <button wire:click="startFromUrl" x-bind:disabled="uploading || $wire.status === 'running'" class="disabled:opacity-50 disabled:cursor-not-allowed ml-2 inline-flex items-center gap-2 bg-sky-600 hover:bg-sky-700 text-white rounded-md px-4 py-2 text-sm">
                 <svg wire:loading wire:target="startFromUrl" class="animate-spin h-4 w-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4l3-3-3-3v4a12 12 0 00-12 12h4z"></path></svg>
                 <span>Actualizar desde URL</span>
             </button>
@@ -24,14 +26,31 @@
     <div class="space-y-2">
         <label class="block text-sm font-medium text-slate-700 dark:text-slate-300">O suba un paquete (.zip)</label>
         <div class="flex items-center gap-3">
-            <input type="file" accept=".zip,application/zip" wire:model="package" class="border rounded-md px-3 py-2 text-sm" />
-            <button wire:click="startFromUpload" wire:loading.attr="disabled" wire:target="startFromUpload,startFromUrl" class="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md px-4 py-2 text-sm">
+            <input type="file" accept=".zip,application/zip" wire:model="package"
+                x-ref="zip" x-bind:disabled="uploading || $wire.status === 'running'"
+                x-on:click="if (!ready || !$wire.packageReady) $refs.zip.value = ''"
+                x-on:change.capture="ready = false; uploadError = false; uploading = $event.target.files.length > 0; progress = 0"
+                x-on:livewire-upload-start="uploading = true; ready = false; progress = 0"
+                x-on:livewire-upload-progress="progress = $event.detail.progress"
+                x-on:livewire-upload-finish="uploading = false; ready = true; progress = 100"
+                x-on:livewire-upload-error="uploading = false; ready = false; uploadError = true; $refs.zip.value = ''"
+                x-on:livewire-upload-cancel="uploading = false; ready = false; $refs.zip.value = ''" class="border rounded-md px-3 py-2 text-sm" />
+            <button wire:click="startFromUpload" disabled x-bind:disabled="uploading || !ready || !$wire.packageReady || $wire.status === 'running'" class="disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md px-4 py-2 text-sm">
                 <svg wire:loading wire:target="startFromUpload" class="animate-spin h-4 w-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4l3-3-3-3v4a12 12 0 00-12 12h4z"></path></svg>
                 <span>Subir y actualizar</span>
             </button>
-            @error('package') <span class="text-sm text-red-600 dark:text-red-400">{{ $message }}</span> @enderror
+
         </div>
+        <div x-show="uploading" x-cloak role="status" class="text-sm">
+            <span>Subiendo archivo al servidor… <span x-text="progress + '%' "></span></span>
+            <progress class="w-full" max="100" x-bind:value="progress" aria-label="Progreso de subida"></progress>
+        </div>
+        <p x-show="ready && !uploading && $wire.packageReady" x-cloak role="status" class="text-sm text-emerald-700 dark:text-emerald-400">Archivo recibido y preparado para actualizar.</p>
+        <p x-show="uploadError" x-cloak role="alert" class="text-sm text-red-600 dark:text-red-400">No se pudo subir el archivo. Vuelva a seleccionarlo.</p>
+        @error('package') <p role="alert" class="text-sm text-red-600 dark:text-red-400">{{ $message }}</p> @enderror
     </div>
+
+    </fieldset>
 
     <div class="flex items-center gap-3">
         <strong class="text-sm">Estado:</strong>

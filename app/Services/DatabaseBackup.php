@@ -36,7 +36,17 @@ final class DatabaseBackup
         foreach (glob($this->directory().'/asovec-*.sql') ?: [] as $path) {
             $name = basename($path);
             if ($this->path($name) === null) continue;
-            $files[] = ['name' => $name, 'bytes' => filesize($path), 'date' => filemtime($path), 'manifest' => is_file($path.'.json') && ! is_link($path.'.json')];
+            $manifest = is_file($path.'.json') && ! is_link($path.'.json');
+            $external = false;
+            $preventive = false;
+            if ($manifest) {
+                try {
+                    $data = DatabaseBackupManifest::read($path);
+                    $external = ($data['external_sql']['format'] ?? null) === 1;
+                    $preventive = ($data['purpose'] ?? null) === 'preventive';
+                } catch (\Throwable) {}
+            }
+            $files[] = ['name' => $name, 'bytes' => filesize($path), 'date' => filemtime($path), 'manifest' => $manifest, 'external' => $external, 'preventive' => $preventive];
         }
         usort($files, fn ($a, $b) => [$b['date'], $b['name']] <=> [$a['date'], $a['name']]);
         return $files;
@@ -57,7 +67,7 @@ final class DatabaseBackup
             if (! $restore && ($this->hasPendingRestore() || WebRestoreGate::active())) {
                 throw new BackupSafetyException('Hay una restauración sin finalizar. Revise el registro de recuperación.');
             }
-            return $operation(fn (int $timeout = 3000) => $this->createLocked($timeout));
+            return $operation(fn (int $timeout = 3000, string $purpose = 'manual') => $this->createLocked($timeout, $purpose));
         } finally {
             if (is_resource($updateLock)) $this->unlock($updateLock);
             $this->unlock($lock);
@@ -70,7 +80,7 @@ final class DatabaseBackup
         return is_file($path) || is_link($path);
     }
 
-    private function createLocked(int $timeout): string
+    private function createLocked(int $timeout, string $purpose): string
     {
         $directory = $this->directory();
         $name = 'asovec-'.gmdate('Ymd-His').'-'.bin2hex(random_bytes(8)).'.sql';
@@ -105,7 +115,7 @@ final class DatabaseBackup
                 throw new BackupSafetyException('La copia está vacía o la estructura cambió durante el volcado.');
             }
             // Publish the manifest first; incomplete SQL files never appear in the listing.
-            DatabaseBackupManifest::seal($temporary, $name, $target, $schema);
+            DatabaseBackupManifest::seal($temporary, $name, $target, $schema, $purpose);
             if (! rename($temporary.'.json', $directory.'/'.$name.'.json') || ! rename($temporary, $directory.'/'.$name)) {
                 @unlink($directory.'/'.$name.'.json');
                 throw new BackupSafetyException('No se pudo finalizar la copia.');

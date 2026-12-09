@@ -22,5 +22,5 @@ return Application::configure(basePath: dirname(__DIR__))
     //     $middleware->redirectUsersTo(fn (): string => route('filament.admin.pages.dashboard'));
     // })
     ->withExceptions(function (Exceptions $exceptions): void {
-        //
+        $exceptions->dontFlash(['transfer_key', 'source_app_key', 'transfer_credential', 'transfer_code']);
     })->create();

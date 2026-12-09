@@ -91,7 +91,7 @@ final class DatabaseNativeConnection
     public function dumpCommand(): array
     {
         $binary = $this->dumpBinary();
-        $command = [$binary, '--no-defaults', '--single-transaction', '--quick', '--skip-lock-tables', '--skip-add-locks', '--add-drop-table', '--default-character-set=utf8mb4', '--hex-blob', ...$this->arguments];
+        $command = [$binary, '--no-defaults', '--single-transaction', '--quick', '--skip-lock-tables', '--skip-add-locks', '--add-drop-table', '--default-character-set=utf8mb4', '--hex-blob', '--complete-insert', '--tz-utc', ...$this->arguments];
         $probe = $this->process([$binary, '--version'], 10);
         $probe->run();
         if (! $probe->isSuccessful()) {

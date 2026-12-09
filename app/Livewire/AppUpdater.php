@@ -22,6 +22,9 @@ class AppUpdater extends Component
     public $package = null;
 
     #[Locked]
+    public bool $packageReady = false;
+
+    #[Locked]
     public string $status = 'idle';
 
     #[Locked]
@@ -65,16 +68,20 @@ class AppUpdater extends Component
 
     public function updatedPackage(): void
     {
-        $this->validateOnly('package');
+        $this->packageReady = false;
+        $this->resetValidation('package');
+        if ($this->package !== null) {
+            $this->validateOnly('package');
+            $this->packageReady = true;
+        }
     }
 
     public function startFromUpload(): void
     {
         abort_unless(Auth::user()?->is_admin ?? false, 403);
         if ($this->status === 'running') return;
-        if ($this->package === null) {
-            $this->addLog('Error: no se ha seleccionado ningún archivo.');
-            $this->status = 'failed';
+        if ($this->package === null || ! $this->packageReady) {
+            $this->addError('package', 'Seleccione un ZIP y espere a que termine la subida.');
 
             return;
         }
@@ -90,6 +97,10 @@ class AppUpdater extends Component
             $this->status = 'failed';
             return;
         }
+
+        $this->reset('package');
+        $this->packageReady = false;
+        $this->resetValidation('package');
 
         $this->runId = date('YmdHis').'_'.bin2hex(random_bytes(4));
         $this->status = 'running';

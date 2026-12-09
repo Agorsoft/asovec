@@ -31,16 +31,23 @@ namespace Symfony\Component\Process {
         public function setTimeout($t) {return $this;}
         public function setInput($in) {$this->input=$in;}
         public function run($cb=null) {
-            if (in_array('-r',$this->args,true)) $this->output='cli|'.PHP_MAJOR_VERSION.'.'.PHP_MINOR_VERSION;
-            elseif ($this->args[0]==='/bin/sh') $this->output=''; // simulate detached launch; run() is invoked explicitly below
+            if (in_array('-r',$this->args,true)) $this->output=in_array('echo PHP_VERSION;',$this->args,true)?PHP_VERSION:'cli|'.PHP_MAJOR_VERSION.'.'.PHP_MINOR_VERSION;
+            elseif ($this->args[0]==='/bin/sh') {
+                $GLOBALS['detachedLaunches']=($GLOBALS['detachedLaunches']??0)+1;
+                $this->output='1234'; // simulate detached launch; worker run() is invoked explicitly below
+                if (preg_match('/\.launch-probe-[a-f0-9]{32}\.exit/',implode(' ',$this->args),$match)) file_put_contents(storage_path('app/private/asovec-backups/'.$match[0]),"0\n");
+            }
             elseif (in_array('--version',$this->args,true)) $this->output=in_array($GLOBALS['storage'].'/composer.php',$this->args,true)?'Composer version 2.8.0':'mysqldump MySQL 8.4';
             elseif (str_contains(implode(' ',$this->args),'--execute=')) $this->output=json_encode($GLOBALS['identity']);
-            elseif (basename($this->args[0])==='mysqldump') $this->output="FAKE_STATE:".$GLOBALS['state'];
+            elseif (basename($this->args[0])==='mysqldump') {
+                $this->output="FAKE_STATE:".$GLOBALS['state'];
+                if ($GLOBALS['failDump']??false) $this->success=false;
+            }
             else {
                 ++$GLOBALS['imports'];
                 $sql=stream_get_contents($this->input);
                 if ($GLOBALS['failImports']>0) {--$GLOBALS['failImports'];$GLOBALS['state']='partial';$this->success=false;}
-                else {$GLOBALS['state']=substr($sql,strlen('FAKE_STATE:'));$GLOBALS['jobs']=$GLOBALS['state']==='old with jobs';}
+                else {$GLOBALS['state']=substr($sql,strlen('FAKE_STATE:'));$GLOBALS['jobs']=$GLOBALS['state']==='old with jobs';if(isset($GLOBALS['schemaAfterImport'])) $GLOBALS['schemaDDL']=$GLOBALS['schemaAfterImport'];}
             }
             if ($cb && $this->output!=='') $cb(self::OUT,$this->output);
             return $this->success?0:1;
@@ -54,6 +61,21 @@ namespace Symfony\Component\Process {
         public function stop($t){}
     }
 }
+namespace App\Services {
+    // Simulates the data importer only; the journal, native rollback and web gate are real services.
+    class ExternalSqlBackup {
+        public function __construct($backups=null) {}
+        public static function validStageName(string $name): bool { return preg_match('/\Aasovec-sql-import-[a-f0-9]{32}\z/', $name) === 1; }
+        public function checkRuntime(): void {}
+        public function assertWebSize(array $stage): void { if ($GLOBALS['stage_too_large']??false) throw new BackupSafetyException('web size limit'); }
+        public function stageMetadata($name,$target,$owner=null): array { if ($owner!==null && $owner!=='test-admin') throw new BackupSafetyException('wrong owner'); return []; }
+        public function check($name): void { if (!($GLOBALS['portable_valid']??true)) throw new BackupSafetyException('invalid stage'); }
+        public function openStage($name,$target): array { $this->check($name); return [[],[tmpfile()],[]]; }
+        public function apply($stage,$input,$schema,$direct=false): void { if ($direct) { WebRestoreGate::assertDirectRequest(); $status=WebDatabaseRestore::status($GLOBALS['direct_status_token']); if (($status['phase']??null)!=='importing' || empty($status['prior'])) throw new BackupSafetyException('missing preventive status'); } if (!$GLOBALS['down']) throw new BackupSafetyException('maintenance required'); if ($GLOBALS['portable_fail']??false) { $GLOBALS['state']='partial portable'; throw new BackupSafetyException('simulated portable failure'); } $GLOBALS['state']='portable data'; }
+        public function clearFileCache(): void { $GLOBALS['portable_cache_clears']=($GLOBALS['portable_cache_clears']??0)+1; }
+        public function discard($name,$owner=null,$worker=false): void {}
+    }
+}
 namespace {
     $GLOBALS['storage']=sys_get_temp_dir().'/asovec-harness-'.bin2hex(random_bytes(6));
     mkdir($GLOBALS['storage'],0700);
@@ -65,16 +87,24 @@ namespace {
     function app_path($p=''){return base_path('app/'.$p);}
     function config_path($p=''){return base_path('config/'.$p);}
     function public_path($p=''){return base_path('public/'.$p);}
-    function request(){return new class {function isSecure(){return true;}};}
-    function app(){return new class {function isDownForMaintenance(){return $GLOBALS['down'];}};}
+    class FakeRequest {
+        public object $attributes;
+        public bool $direct=false;
+        public function __construct() { $this->attributes=new class {private array $values=[];function get($key){return $this->values[$key]??null;}function set($key,$value){$this->values[$key]=$value;}}; }
+        function isSecure(){return true;}
+        function isMethod($method){return $this->direct && $method==='POST';}
+        function is($path){return $this->direct && $path==='asovec/sql/restaurar';}
+    }
+    function request(){return $GLOBALS['fakeRequest']??=new FakeRequest;}
+    function app($abstract=null){if($abstract===\App\Services\ExternalSqlBackup::class)return new \App\Services\ExternalSqlBackup;return new class {function isDownForMaintenance(){return $GLOBALS['down'];}};}
     class FakeConnection {
         function getConfig(){return ['host'=>'127.0.0.1','port'=>3306,'database'=>'isolated_test','username'=>'tester','password'=>'fake','prefix'=>'','options'=>[]];}
         function getDriverName(){return 'mysql';}
-        function selectOne($sql,$args=[]){if(str_contains($sql,'VERSION() AS version'))return (object)['version'=>'8.4.2'];if(str_contains($sql,'JSON_ARRAY'))return (object)['backup_identity'=>json_encode($GLOBALS['identity'])]; if(str_contains($sql,'SHOW CREATE TABLE')) return (object)['Create Table'=>'CREATE TABLE `migrations` (`id` int) ENGINE=InnoDB AUTO_INCREMENT=2 DEFAULT CHARSET=utf8mb4'];return (object)['n'=>0];}
+        function selectOne($sql,$args=[]){if(str_contains($sql,'VERSION() AS version'))return (object)['version'=>'8.4.2','comment'=>'MySQL Community Server'];if(str_contains($sql,'JSON_ARRAY'))return (object)['backup_identity'=>json_encode($GLOBALS['identity'])]; if(str_contains($sql,'SHOW CREATE TABLE')) return (object)['Create Table'=>$GLOBALS['schemaDDL']??'CREATE TABLE `migrations` (`id` int) ENGINE=InnoDB AUTO_INCREMENT=2 DEFAULT CHARSET=utf8mb4'];return (object)['n'=>0];}
         function select($sql,$args=[]){return [(object)['name'=>'migrations','type'=>'BASE TABLE','engine'=>'InnoDB']];}
         function table($t){return new class {function orderBy($k){return $this;}function get(){return $this;}function all(){return [(object)['id'=>1,'migration'=>'test','batch'=>1]];}};}
     }
-    foreach(['BackupSafetyException','DatabaseBackupBinary','AppVersion','DatabaseNativeConnection','DatabaseBackupManifest','DatabaseBackup','WebRestoreGate','DatabaseRestore','WebDatabaseRestore','EnvironmentDiagnostics'] as $name)require base_path('app/Services/'.$name.'.php');
+    foreach(['BackupSafetyException','DatabaseBackupBinary','AppVersion','DatabaseNativeConnection','DatabaseBackupManifest','DatabaseBackup','WebRestoreGate','DatabaseRestore','WebDatabaseRestore','PortableBackupSchema','EnvironmentDiagnostics'] as $name)require base_path('app/Services/'.$name.'.php');
     foreach(['mysql','mysqldump','composer.php'] as $file){file_put_contents($GLOBALS['storage'].'/'.$file,'');chmod($GLOBALS['storage'].'/'.$file,0700);}
     function check($condition,$name){if(!$condition)throw new \Exception('FAIL '.$name);echo "OK $name\n";}
     function reject($fn,$name){try{$fn();}catch(\App\Services\BackupSafetyException $e){echo "OK $name: {$e->getMessage()}\n";return;}throw new \Exception('FAIL '.$name);}
@@ -83,8 +113,8 @@ namespace {
     $diagnostic = new \App\Services\EnvironmentDiagnostics(new \App\Services\WebDatabaseRestore($r,$b));
     $report = $diagnostic->report();
     $statuses = array_column($report,'status','label');
-    check($statuses['Conexión SQL']==='ok' && $statuses['PHP CLI compatible']==='ok' && $statuses['Composer 2']==='ok' && $statuses['Ejecutable de volcado']==='ok' && $statuses['Cliente SQL y destino']==='ok' && $statuses['Estructura SQL restaurable']==='ok','diagnostics reports successful simulated native probes');
-    check($GLOBALS['imports']===0 && !$GLOBALS['down'] && !is_dir(storage_path('app/private/asovec-backups')) && $GLOBALS['state']==='original','diagnostics does not import, dump or enable maintenance');
+    check($statuses['Conexión SQL']==='ok' && $statuses['PHP CLI compatible']==='ok' && $statuses['Composer 2']==='ok' && $statuses['Ejecutable de volcado']==='ok' && $statuses['Cliente SQL y destino']==='ok' && $statuses['Estructura SQL restaurable']==='ok' && $statuses['Arranque independiente efectivo']==='ok','diagnostics reports successful simulated native probes');
+    check($GLOBALS['imports']===0 && !$GLOBALS['down'] && count(glob(storage_path('app/private/asovec-backups/.launch-probe-*.exit'))?:[])===0 && $GLOBALS['state']==='original','diagnostics does not import, dump or enable maintenance');
     check(!str_contains(json_encode($report),'test-key') && !str_contains(json_encode($report),'isolated_test') && !str_contains(json_encode($report),'tester@localhost'),'diagnostics omits connection and key secrets');
     $GLOBALS['jobs']=true;
     check(array_column($diagnostic->report(),'status','label')['Sesiones, mantenimiento y colas']==='error','diagnostics flags pending jobs');
@@ -102,6 +132,32 @@ namespace {
     reject(fn()=>$b->create(),'pending blocks new backup');reject(fn()=>$b->delete($name),'pending blocks deletion');
     $result=$r->recover('RESTAURAR isolated_test');check($result['status']==='recovered'&&$GLOBALS['state']==='before interruption'&&!$b->hasPendingRestore(),'explicit recovery');
     check($GLOBALS['down'],'maintenance stays enabled');
+
+    // Reproduce a legacy authenticated manifest with implicit charset and a native
+    // restore that returns an explicit, equivalent charset in SHOW CREATE TABLE.
+    $ddlImplicit="CREATE TABLE `migrations` (\n  `id` int,\n  `migration` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
+    $ddlExplicit=str_replace(' COLLATE utf8mb4_unicode_ci NOT NULL',' CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL',$ddlImplicit);
+    $GLOBALS['schemaDDL']=$ddlImplicit;
+    $GLOBALS['state']='charset original';
+    $charsetName=$b->create();
+    $GLOBALS['schemaDDL']=$ddlExplicit;
+    $r->check($charsetName);check(true,'legacy signed implicit schema accepted against equivalent explicit representation');
+    $GLOBALS['schemaDDL']=str_replace('varchar(255)','varchar(254)',$ddlExplicit);
+    reject(fn()=>$r->check($charsetName),'real column length change still rejected');
+    $GLOBALS['schemaDDL']=str_replace('COLLATE utf8mb4_unicode_ci NOT NULL','COLLATE utf8mb4_bin NOT NULL',$ddlExplicit);
+    reject(fn()=>$r->check($charsetName),'real column collation change still rejected');
+    $GLOBALS['schemaDDL']=$ddlImplicit;
+    $GLOBALS['schemaAfterImport']=$ddlExplicit;
+    $GLOBALS['state']='charset rollback original';$GLOBALS['failImports']=1;
+    $result=$r->restore($charsetName,'RESTAURAR isolated_test');
+    check($result['status']==='rolled_back' && $GLOBALS['state']==='charset rollback original' && !$b->hasPendingRestore(),'native automatic recovery accepts equivalent charset representation');
+    $GLOBALS['schemaDDL']=$ddlImplicit;$GLOBALS['state']='charset recovery original';$GLOBALS['failImports']=2;
+    reject(fn()=>$r->restore($charsetName,'RESTAURAR isolated_test'),'failed recovery keeps pending with charset fixture');
+    $result=$r->recover('RESTAURAR isolated_test');
+    check($result['status']==='recovered' && $GLOBALS['state']==='charset recovery original' && !$b->hasPendingRestore(),'legacy pending recovery accepts equivalent charset representation');
+    $explicitName=$b->create();$GLOBALS['schemaDDL']=$ddlImplicit;
+    $r->check($explicitName);check(true,'explicit signed schema accepted against implicit representation');
+    unset($GLOBALS['schemaDDL'],$GLOBALS['schemaAfterImport']);
 
     // Web flow: simulated detached child, no real HTTP, database or native SQL client.
     $GLOBALS['down']=false;
@@ -151,6 +207,90 @@ namespace {
     check($web->run($id)===1 && $web::status($token)['phase']==='rolled_back' && $GLOBALS['state']==='newer without jobs' && !$GLOBALS['jobs'] && !$gate::active() && !$GLOBALS['down'],'historical queued work triggers rollback before maintenance release');
     check(count($web::history())===5 && !array_key_exists('token_hash',$web::history()[0]),'history omits status secret');
 
+    check($restoreClass::compatibleVersion('1.6.0','1.6.1') && $restoreClass::compatibleVersion('1.5.0','1.6.1') && !$restoreClass::compatibleVersion('1.6.1','1.6.0'),'1.6.1 local compatibility');
+    $stage='asovec-sql-import-'.str_repeat('a',32);
+    reject(fn()=>$web->queueExternal($stage,'RESTAURAR isolated_test','other-admin'),'portable owner checked');
+    $token=$web->queueExternal($stage,'RESTAURAR isolated_test','test-admin');
+    $GLOBALS['portable_valid']=false;
+    check($web->run(explode('.',$token)[0])===1 && !$GLOBALS['down'] && !$gate::active(),'invalid portable rejected before maintenance');
+    $GLOBALS['portable_valid']=true;
+    $token=$web->queueExternal($stage,'RESTAURAR isolated_test','test-admin');
+    check($web->run(explode('.',$token)[0])===0 && $GLOBALS['state']==='portable data' && !$GLOBALS['down'] && $GLOBALS['portable_cache_clears']===1,'portable shares web recovery and verification flow');
+    $GLOBALS['portable_fail']=true;$GLOBALS['state']='prior portable';
+    $token=$web->queueExternal($stage,'RESTAURAR isolated_test','test-admin');
+    check($web->run(explode('.',$token)[0])===1 && $web::status($token)['phase']==='rolled_back' && $GLOBALS['state']==='prior portable' && !$GLOBALS['down'],'portable failure restores native prior copy');
+
+    // Expiration and worker-exit recovery must never unlock an active writer or import.
+    $GLOBALS['portable_fail']=false;
+    $token=$web->queue($name,'RESTAURAR isolated_test'); $id=explode('.',$token)[0];
+    $statePath=$gate::directory().'/.web-restore-'.$id.'.json';
+    $state=json_decode(file_get_contents($statePath),true); $state['created_at']=time()-301; $manifest::write($statePath,$state);
+    $http=$gate::lock('http',LOCK_SH); $imports=$GLOBALS['imports'];
+    check($web::status($token)['phase']==='queued' && $gate::active(),'expired request cannot release while HTTP lock held');
+    $gate::unlock($http);
+    check($web::status($token)['phase']==='failed' && !$gate::active() && !$GLOBALS['down'] && $GLOBALS['imports']===$imports,'expired unstarted request safely releases without imports');
+    check($web->run($id)===1 && $GLOBALS['imports']===$imports,'late worker cannot replay expired request');
+    $token=$web->queue($name,'RESTAURAR isolated_test'); $id=explode('.',$token)[0];
+    $statePath=$gate::directory().'/.web-restore-'.$id.'.json'; file_put_contents($statePath.'.exit',"127\n");
+    check($web::status($token)['phase']==='failed' && $web::status($token)['exit_code']===127 && !$gate::active(),'worker exit code retained and unstarted fence safely released');
+    $token=$web->queue($name,'RESTAURAR isolated_test'); $id=explode('.',$token)[0];
+    $statePath=$gate::directory().'/.web-restore-'.$id.'.json';
+    $state=json_decode(file_get_contents($statePath),true); $state['created_at']=time()-301; $state['phase']='importing'; $manifest::write($statePath,$state);
+    $web::expireQueued(); check($gate::active() && $web::status($token)['phase']==='importing','an importing phase is never auto-released');
+    $web->release('LIBERAR isolated_test');
+
+    // Direct web route: exclusive fence comes from the first HTTP middleware, not a detached launcher.
+    $GLOBALS['down']=false;
+    $GLOBALS['portable_valid']=true;
+    $GLOBALS['portable_fail']=false;
+    $endSession=function(){ $GLOBALS['direct_end_session']=($GLOBALS['direct_end_session']??0)+1; };
+    $attempt=bin2hex(random_bytes(16));
+    $initialLaunches=$GLOBALS['detachedLaunches'];
+    reject(fn()=>$web->runDirect($stage,'RESTAURAR isolated_test','test-admin',$attempt,$endSession),'direct import rejects missing exclusive request fence');
+    $shared=$gate::lock('http',LOCK_SH);
+    check($gate::lock('http',LOCK_EX)===null,'direct request cannot enter while shared HTTP writer holds fence');
+    $gate::unlock($shared);
+    $directLock=$gate::lock('http',LOCK_EX);
+    request()->direct=true; request()->attributes->set($gate::DIRECT_LOCK_ATTRIBUTE,$directLock);
+    try {
+        $cap=$web::directCapability($stage,'test-admin',$attempt);
+        check($cap!==$web::directCapability($stage,'other-admin',$attempt) && $cap!==$web::directCapability($stage,'test-admin',bin2hex(random_bytes(16))),'direct status link bound to owner and attempt');
+        reject(fn()=>$web->runDirect($stage,'RESTAURAR isolated_test','other-admin',$attempt,$endSession),'direct import rejects another owner');
+        reject(fn()=>$web->runDirect($stage,'wrong','test-admin',$attempt,$endSession),'direct import rejects wrong destination confirmation');
+        $GLOBALS['stage_too_large']=true;
+        reject(fn()=>$web->runDirect($stage,'RESTAURAR isolated_test','test-admin',$attempt,$endSession),'oversized stage rejected before maintenance and copy');
+        $GLOBALS['stage_too_large']=false;
+        check(!$gate::active()&&!$GLOBALS['down']&&($GLOBALS['direct_end_session']??0)===0,'direct preflight rejection does not invalidate login or alter database');
+        $GLOBALS['state']='direct prior';$GLOBALS['direct_status_token']=$cap;
+        $token=$web->runDirect($stage,'RESTAURAR isolated_test','test-admin',$attempt,$endSession);
+        $status=$web::status($token);
+        check($token===$cap && $status['phase']==='restored' && $status['execution']==='direct' && $GLOBALS['state']==='portable data' && !$GLOBALS['down'] && !$gate::active() && !$b->hasPendingRestore(),'direct import completes in current request with durable status');
+        check($GLOBALS['direct_end_session']===1 && $GLOBALS['detachedLaunches']===$initialLaunches,'initiating session invalidated and no detached launch used');
+        $prior=$b->path($status['prior']);
+        check($prior!==null && $manifest::read($prior)['purpose']==='preventive' && in_array($status['prior'],array_column(array_filter($b->listing(),fn($entry)=>$entry['preventive']),'name')),'preventive backup identified by authenticated manifest and listing');
+        check($gate::lock('http',LOCK_SH)===null,'exclusive request fence retained through response termination');
+        reject(fn()=>$web->runDirect($stage,'RESTAURAR isolated_test','test-admin',$attempt,$endSession),'direct confirmation replay rejected');
+        $GLOBALS['state']='prior before bad stage';$GLOBALS['portable_valid']=false;
+        $token=$web->runDirect($stage,'RESTAURAR isolated_test','test-admin',bin2hex(random_bytes(16)),$endSession);
+        check($web::status($token)['phase']==='failed' && $GLOBALS['state']==='prior before bad stage' && !$GLOBALS['down'] && !$gate::active(),'stage rechecked before entering maintenance');
+        $GLOBALS['portable_valid']=true;$GLOBALS['failDump']=true;
+        $GLOBALS['state']='prior before bad dump';
+        $token=$web->runDirect($stage,'RESTAURAR isolated_test','test-admin',bin2hex(random_bytes(16)),$endSession);
+        check($web::status($token)['phase']==='failed' && $GLOBALS['state']==='prior before bad dump' && !$GLOBALS['down'] && !$gate::active() && !$b->hasPendingRestore(),'failed preventive dump safely reopens without importing');
+        $GLOBALS['failDump']=false;$GLOBALS['portable_fail']=true;
+        $attempt=bin2hex(random_bytes(16));$GLOBALS['direct_status_token']=$web::directCapability($stage,'test-admin',$attempt);
+        $GLOBALS['state']='direct rollback prior';
+        $token=$web->runDirect($stage,'RESTAURAR isolated_test','test-admin',$attempt,$endSession);
+        check($web::status($token)['phase']==='rolled_back' && $GLOBALS['state']==='direct rollback prior' && !$GLOBALS['down'] && !$gate::active(),'direct import failure recovers preventive copy');
+        $attempt=bin2hex(random_bytes(16));$GLOBALS['direct_status_token']=$web::directCapability($stage,'test-admin',$attempt);
+        $GLOBALS['state']='direct recovery prior';$GLOBALS['failImports']=1;
+        $token=$web->runDirect($stage,'RESTAURAR isolated_test','test-admin',$attempt,$endSession);
+        check($web::status($token)['phase']==='blocked' && $web::status($token)['prior']!==null && $GLOBALS['down'] && $gate::active() && $b->hasPendingRestore(),'direct double failure keeps recovery fence and preventive name');
+    } finally { request()->direct=false; $gate::unlock($directLock); }
+    $r->recover('RESTAURAR isolated_test'); $web->release('LIBERAR isolated_test');
+    check($GLOBALS['state']==='direct recovery prior' && !$b->hasPendingRestore() && !$gate::active() && $GLOBALS['down'],'direct interruption can use existing explicit CLI recovery');
+    $GLOBALS['down']=false;
+    check($GLOBALS['detachedLaunches']===$initialLaunches,'all direct paths avoided detached launcher');
     } finally {
     $it=new RecursiveIteratorIterator(new RecursiveDirectoryIterator($GLOBALS['storage'],FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::CHILD_FIRST);foreach($it as $file){$file->isDir()?rmdir($file->getPathname()):unlink($file->getPathname());}rmdir($GLOBALS['storage']);
     }

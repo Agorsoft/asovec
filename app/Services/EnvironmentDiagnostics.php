@@ -5,7 +5,7 @@ namespace App\Services;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\Process\Process;
 
-/** Read-only, advisory checks. Never launches an update, dump or restoration. */
+/** Advisory checks, including a non-mutating detached Artisan --version probe. */
 class EnvironmentDiagnostics
 {
     public function __construct(private WebDatabaseRestore $restore) {}
@@ -42,9 +42,18 @@ class EnvironmentDiagnostics
             $db = DB::connection();
             $driver = $db->getDriverName();
             $db->selectOne('SELECT 1');
-            $version = in_array($driver, ['mysql', 'mariadb'], true) ? (string) $db->selectOne('SELECT VERSION() AS version')->version : 'versión no comprobada';
-            return $driver.' · '.$version;
+            return 'Controlador Laravel: '.$driver;
         }, 'No se pudo consultar la conexión configurada.');
+        if ($dbOk) {
+            try {
+                $server = PortableBackupSchema::server();
+                $add($general, 'Motor SQL real', $server['engine'] === 'Desconocido' ? 'warning' : 'ok', $server['engine'].' · '.$server['version']);
+            } catch (\Throwable) { $add($general, 'Motor SQL real', 'warning', 'No se pudo identificar el motor.'); }
+            try {
+                $size = DB::connection()->selectOne('SELECT COALESCE(SUM(DATA_LENGTH + INDEX_LENGTH), 0) AS bytes FROM information_schema.TABLES WHERE TABLE_SCHEMA = ?', [DB::connection()->getDatabaseName()]);
+                $add($limits, 'Tamaño SQL estimado', 'info', number_format((float) $size->bytes / 1048576, 2, ',', '.').' MiB (datos e índices; no equivale al tamaño de la copia).');
+            } catch (\Throwable) { $add($limits, 'Tamaño SQL estimado', 'info', 'No disponible.'); }
+        }
         foreach (['storage' => storage_path(), 'storage/app/private' => storage_path('app/private'), 'storage/framework' => storage_path('framework'), 'public/storage' => public_path('storage'), 'bootstrap/cache' => base_path('bootstrap/cache'), 'app' => app_path(), 'config' => config_path()] as $label => $path) {
             $add($limits, $label, is_dir($path) && is_readable($path) && is_writable($path) ? 'ok' : 'warning', 'Lectura y escritura del proceso web: '.(is_dir($path) && is_readable($path) && is_writable($path) ? 'detectadas' : 'no confirmadas').'. No se han escrito archivos.');
         }
@@ -62,7 +71,10 @@ class EnvironmentDiagnostics
         $phpOk = $probe($update, 'PHP CLI compatible', function () use (&$php, $process): string {
             if (! $process) throw new \RuntimeException();
             $php = $this->restore->php();
-            return 'Ejecutable CLI de la misma rama que PHP web comprobado.';
+            $probe = new Process([$php, '-r', 'echo PHP_VERSION;'], base_path());
+            $probe->setTimeout(10)->run();
+            if (! $probe->isSuccessful() || ! preg_match('/\A[0-9]+\.[0-9]+\.[0-9]+(?:[a-zA-Z0-9.+-]*)\z/', trim($probe->getOutput()))) throw new \RuntimeException();
+            return trim($probe->getOutput()).' · '.$php;
         }, 'No se encontró PHP CLI compatible. Revise UPDATE_PHP_BINARY.');
         $probe($update, 'Composer 2', function () use ($phpOk, $php): string {
             if (! $phpOk) throw new \RuntimeException();
@@ -79,17 +91,17 @@ class EnvironmentDiagnostics
             $target = new DatabaseNativeConnection();
             return 'Conexión MySQL/MariaDB identificada.';
         }, 'La conexión no se pudo identificar o utiliza opciones no admitidas por las copias actuales.');
-        $probe($backup, 'Ejecutable de volcado', function () use ($target, $nativeOk, $process): string {
+        $dumpOk = $probe($backup, 'Ejecutable de volcado', function () use ($target, $nativeOk, $process): string {
             if (! $nativeOk || ! $process) throw new \RuntimeException();
             $target->dumpCommand(); // only invokes --version, never a dump
-            return 'Ejecutable localizado y comprobado mediante --version.';
+            return 'Ejecutable localizado: '.$this->nativeVersion($target, $target->dumpBinary());
         }, 'Revise UPDATE_MYSQLDUMP_BINARY y las restricciones del alojamiento.');
-        $probe($backup, 'Cliente SQL y destino', function () use ($target, $nativeOk, $process): string {
+        $clientOk = $probe($backup, 'Cliente SQL y destino', function () use ($target, $nativeOk, $process): string {
             if (! $nativeOk || ! $process) throw new \RuntimeException();
             $target->assertClientTarget();
-            return 'El cliente nativo coincide con la conexión Laravel (consulta de lectura).';
+            return $this->nativeVersion($target, $target->clientBinary()).'. Coincide con la conexión Laravel (consulta de lectura).';
         }, 'Revise BACKUP_MYSQL_BINARY, permisos y conexión del cliente nativo.');
-        $probe($backup, 'Estructura SQL restaurable', function () use ($nativeOk, $target): string {
+        $structureOk = $probe($backup, 'Estructura SQL restaurable', function () use ($nativeOk, $target): string {
             if (! $nativeOk || ! DatabaseBackupManifest::schema($target)['supported']) throw new \RuntimeException();
             return 'Estructura admitida por las comprobaciones actuales de restauración.';
         }, 'No se pudo confirmar la estructura admitida (tablas InnoDB, migraciones y ausencia de vistas, rutinas, eventos y disparadores).');
@@ -98,14 +110,45 @@ class EnvironmentDiagnostics
             return 'Clave local disponible; no se muestra su valor.';
         }, 'La clave de firma no está disponible.');
         $shell = $process && function_exists('is_executable') && is_executable('/bin/sh') && (is_executable('/usr/bin/nohup') || is_executable('/bin/nohup'));
-        $add($backup, 'Lanzador de restauración web', $shell && $phpOk ? 'ok' : 'error', $shell && $phpOk ? 'PHP CLI, /bin/sh y nohup detectados. No se ha iniciado un proceso independiente.' : 'Faltan requisitos del lanzador Unix actual.');
-        $probe($backup, 'Sesiones, mantenimiento y colas', function (): string {
+        $add($backup, 'Lanzador de restauración web', $shell && $phpOk ? 'ok' : 'error', $shell && $phpOk ? 'PHP CLI, /bin/sh y nohup detectados. Solo para restauración local de copias.' : 'Faltan requisitos del lanzador Unix de restauración local. No bloquea la importación SQL externa directa.');
+        $sessionOk = $probe($backup, 'Sesiones, mantenimiento y colas', function (): string {
             $this->restore->checkEnvironment();
             return 'La configuración y las colas cumplen las comprobaciones actuales de restauración web.';
         }, 'Revise mantenimiento por archivos, sesiones locales, colas sync/database y trabajos pendientes.');
         $add($backup, 'Prueba efectiva de copia y restauración', 'info', 'No realizada. Los indicadores no garantizan una restauración: compruebe permisos SQL, espacio, tareas externas y compatibilidad en un entorno de pruebas.');
-        $add($backup, 'Copias portables e integrales', 'info', 'Todavía no implementadas.');
+        try { $add($backup, 'Arranque independiente efectivo', 'ok', $this->restore->probeLauncher()); }
+        catch (BackupSafetyException $e) { $add($backup, 'Arranque independiente efectivo', 'error', $e->getMessage().' Solo afecta a la restauración local en segundo plano; la importación SQL externa directa no usa este lanzador.'); }
+        catch (\Throwable) { $add($backup, 'Arranque independiente efectivo', 'error', 'No se pudo ejecutar la prueba independiente de restauración local. No bloquea la importación SQL externa directa.'); }
+        $externalSchemaOk = false;
+        if ($nativeOk) {
+            try {
+                $portableSchema = PortableBackupSchema::inspect($target);
+                $externalSchemaOk = true;
+                $add($backup, 'Esquema de importación SQL externa', 'ok', 'Estructura lógica y migraciones identificadas. Huella lógica: '.$portableSchema['logical_sha256']);
+            } catch (BackupSafetyException $e) { $add($backup, 'Esquema de importación SQL externa', 'warning', $e->getMessage()); }
+            catch (\Throwable) { $add($backup, 'Esquema de importación SQL externa', 'warning', 'No se pudo identificar la estructura lógica para importación SQL.'); }
+        }
+        $cacheOk = $probe($backup, 'Caché para importación SQL', function (): string {
+            (new ExternalSqlBackup(new DatabaseBackup()))->checkRuntime();
+            return 'Configuración de caché local admitida.';
+        }, 'La importación SQL requiere caché local database o file.');
+        $directOk = $nativeOk && $dumpOk && $clientOk && $structureOk && $sessionOk && $externalSchemaOk && $cacheOk && $locks;
+        $add($backup, 'Importación SQL externa web directa', $directOk ? 'ok' : 'warning', $directOk ? 'Requisitos previos detectados. No requiere el lanzador independiente. Copia preventiva nativa y transacción Laravel; faltan las pruebas reales de importación.' : 'Revise los requisitos de copia nativa, estructura, sesiones, caché y bloqueos. El lanzador independiente no es un requisito de este modo.');
+        $add($backup, 'Traslados entre motores', 'info', 'MySQL y MariaDB admitidos con la misma versión, estructura lógica y migraciones compatibles.');
+        $add($backup, 'Límite de SQL externo', 'info', 'Verificación: 128 MiB por SQL; importación web: hasta 32 MiB de registros preparados y 50.000 registros. Sujeto a los límites de PHP y del servidor.');
+        $add($backup, 'Copias integrales', 'info', 'Pendientes. Las copias SQL actuales no contienen archivos físicos.');
         return $rows;
+    }
+
+    private function nativeVersion(DatabaseNativeConnection $target, string $binary): string
+    {
+        $process = $target->process([$binary, '--version'], 10);
+        $process->run();
+        if (! $process->isSuccessful()) throw new \RuntimeException();
+        $output = $process->getOutput().' '.$process->getErrorOutput();
+        $vendor = stripos($output, 'mariadb') !== false ? 'MariaDB' : (stripos($output, 'mysql') !== false ? 'MySQL' : 'Fabricante no identificado');
+        $version = preg_match('/\bDistrib\s+(\d+(?:\.\d+){1,2})/i', $output, $match) || preg_match('/\bVer\s+(\d+(?:\.\d+){1,2})/i', $output, $match) || preg_match('/\b(\d+\.\d+(?:\.\d+)?)\b/', $output, $match) ? $match[1] : 'versión no identificada';
+        return $vendor.' · '.$version;
     }
 
     private function composer(string $php): string

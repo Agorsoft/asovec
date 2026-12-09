@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\DB;
 /** Authenticates locally generated dumps. Never executes contents of the sidecar. */
 final class DatabaseBackupManifest
 {
-    public static function schema(DatabaseNativeConnection $target): array
+    public static function schema(DatabaseNativeConnection $target, bool $includeEquivalentHashes = false): array
     {
         $db = DB::connection();
         $name = $target->config['database'];
@@ -38,20 +38,46 @@ final class DatabaseBackupManifest
         }
         if (! isset($definitions['migrations'])) $supported = false;
         $migrations = isset($definitions['migrations']) ? $db->table('migrations')->orderBy('id')->get()->all() : [];
-        return [
+        $result = [
             'supported' => $supported,
             'schema_sha256' => hash('sha256', json_encode($definitions, JSON_THROW_ON_ERROR)),
             'migrations_sha256' => hash('sha256', json_encode($migrations, JSON_THROW_ON_ERROR)),
         ];
+        if ($includeEquivalentHashes) $result['equivalent_schema_sha256'] = self::equivalentSchemaHashes($definitions);
+        return $result;
     }
 
-    public static function seal(string $path, string $name, DatabaseNativeConnection $target, array $schema): void
+    /** Keep legacy hashes unchanged. Only reproduce the two equivalent SHOW CREATE
+     * representations of an explicitly collated utf8mb4 text column. Never change
+     * types, collations, defaults, indexes, constraints or the signed manifest. */
+    public static function equivalentSchemaHashes(array $definitions): array
     {
+        $implicit = $explicit = [];
+        // Skip quoted strings, identifiers and comments; match only column declarations.
+        $pattern = <<<'REGEX'
+~'(?:''|[^'])*'(*SKIP)(*F)|"(?:""|[^"])*"(*SKIP)(*F)|`(?:``|[^`])*`(*SKIP)(*F)|/\*.*?\*/(*SKIP)(*F)|--[ \t][^\r\n]*(*SKIP)(*F)|\#[^\r\n]*(*SKIP)(*F)|^(  `(?:``|[^`\r\n])+` (?:varchar\(\d+\)|char\(\d+\)|tinytext|text|mediumtext|longtext)) (?:CHARACTER SET utf8mb4 )?COLLATE utf8mb4_unicode_ci(?=[ ,\r\n]|$)~ms
+REGEX;
+        foreach ($definitions as $name => $definition) {
+            // Avoid ambiguous escaping under different SQL modes. Exact hashes still work.
+            if (str_contains($definition, '\\') || ! preg_match('/DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci(?=\s|$)/', $definition)) {
+                $implicit[$name] = $explicit[$name] = $definition;
+                continue;
+            }
+            $implicit[$name] = preg_replace_callback($pattern, static fn ($m) => $m[1].' COLLATE utf8mb4_unicode_ci', $definition) ?? $definition;
+            $explicit[$name] = preg_replace_callback($pattern, static fn ($m) => $m[1].' CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci', $definition) ?? $definition;
+        }
+        return array_values(array_unique(array_map(static fn ($v) => hash('sha256', json_encode($v, JSON_THROW_ON_ERROR)), [$implicit, $explicit])));
+    }
+
+    public static function seal(string $path, string $name, DatabaseNativeConnection $target, array $schema, string $purpose = 'manual'): void
+    {
+        if (! in_array($purpose, ['manual', 'preventive'], true)) throw new BackupSafetyException('Finalidad de copia inválida.');
         clearstatcache(true, $path);
         $data = [
             'format_version' => 1,
             'app_version' => AppVersion::installed(),
             'created_at' => gmdate(DATE_ATOM),
+            'purpose' => $purpose,
             'name' => $name,
             'driver' => $target->driver,
             'target_sha256' => $target->fingerprint,
@@ -61,6 +87,20 @@ final class DatabaseBackupManifest
         ];
         if (! is_int($data['bytes']) || $data['bytes'] <= 0 || ! is_string($data['sha256']) || ! is_string($data['app_version'])) {
             throw new BackupSafetyException('No se pudo identificar íntegramente la copia.');
+        }
+        // Optional external compatibility metadata. Local recovery must remain available
+        // even for an installation that does not qualify for external import.
+        if (class_exists(PortableBackupSchema::class)) {
+            try {
+                $logical = PortableBackupSchema::inspect($target);
+                if ($logical['native_sha256'] === $schema['schema_sha256']) {
+                    $data['external_sql'] = [
+                        'format' => 1, 'engine' => $logical['engine'], 'version' => $logical['version'],
+                        'logical_sha256' => $logical['logical_sha256'], 'migrations_sha256' => $logical['migrations_sha256'],
+                        'cipher' => config('app.cipher'),
+                    ];
+                }
+            } catch (\Throwable) { /* No external eligibility; native copy remains valid. */ }
         }
         $data['hmac'] = self::sign($data, self::key());
         self::write($path.'.json', $data);
@@ -73,14 +113,21 @@ final class DatabaseBackupManifest
         return $key;
     }
 
-    public static function sign(array $data, string $key): string
+    public static function sign(array $data, #[\SensitiveParameter] string $key): string
     {
         return hash_hmac('sha256', 'asovec-backup-v1:'.json_encode($data, JSON_THROW_ON_ERROR), $key);
     }
 
     public static function read(string $path): array
     {
-        $sidecar = $path.'.json';
+        $data = self::readSigned($path.'.json', self::key());
+        if (($data['name'] ?? null) !== basename($path)) throw new BackupSafetyException('Nombre de copia inválido.');
+        return $data;
+    }
+
+    /** The source key is supplied privately; never replace the local APP_KEY. */
+    public static function readSigned(string $sidecar, #[\SensitiveParameter] string $key): array
+    {
         if (is_link($sidecar) || ! is_file($sidecar) || filesize($sidecar) > 16384) {
             throw new BackupSafetyException('Copia antigua o sin manifiesto verificable. No se puede restaurar automáticamente.');
         }
@@ -88,8 +135,8 @@ final class DatabaseBackupManifest
         if (! is_array($data)) throw new BackupSafetyException('Manifiesto inválido.');
         $signature = $data['hmac'] ?? null;
         unset($data['hmac']);
-        if (! is_string($signature) || ! hash_equals(self::sign($data, self::key()), $signature) || ($data['format_version'] ?? null) !== 1 || ($data['name'] ?? null) !== basename($path)) {
-            throw new BackupSafetyException('Firma o nombre de copia inválidos.');
+        if ($key === '' || ! is_string($signature) || ! hash_equals(self::sign($data, $key), $signature) || ($data['format_version'] ?? null) !== 1 || ! is_string($data['name'] ?? null) || ! DatabaseBackup::validName($data['name'])) {
+            throw new BackupSafetyException('Firma del manifiesto inválida. Compruebe la clave de origen y los archivos.');
         }
         return $data;
     }

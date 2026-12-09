@@ -1,0 +1,71 @@
+# Asovec 1.6.1 — Copias SQL externas e importación web directa
+
+Documentación de la versión 1.6.1. No añade migraciones, dependencias Composer ni cambios obligatorios en `.env`. Se conservan las mejoras del actualizador (progreso de subida), los listados de eventos por tipo de inscripción y apellidos, y la restauración de copias locales. El formato experimental AVP sigue retirado.
+
+## Funcionamiento
+
+La importación **externa** ordinaria ya no arranca un trabajador Artisan con `/bin/sh` y `nohup`. La petición PHP web confirma y aplica los datos directamente mediante Laravel. Se utiliza el lector SQL autenticado y los archivos temporales privados de la revisión anterior, con una única transacción de datos. No se ejecutan instrucciones SQL de estructura procedentes de la copia externa. El mantenimiento mediante archivos se activa y desactiva dentro de la misma petición. Un bloqueo exclusivo se adquiere en el primer middleware, antes de la sesión y la autenticación, y se mantiene hasta terminar la respuesta. Los procesos integrados y las actualizaciones siguen usando sus bloqueos; los escritores externos deben detenerse por separado.
+
+La restauración **local** de copias y su vía de emergencia por terminal se conservan. El diagnóstico del lanzador independiente se refiere a esa restauración local, no es un requisito de la importación externa directa. La creación y verificación de la copia preventiva siguen utilizando los ejecutables nativos síncronos de SQL de la versión anterior (`mysqldump`/`mariadb-dump`, `mysql`/`mariadb`). La recuperación automática de dicha copia también usa el cliente nativo. Por tanto esta revisión elimina la dependencia del lanzamiento *independiente*, pero no la dependencia de los clientes SQL nativos para copias y recuperación. macOS y Linux siguen siendo los entornos objetivo; Windows nativo/XAMPP requiere adaptar y probar detección de ejecutables, permisos y bloqueos antes de declararlo compatible. El navegador del administrador puede ser de cualquier sistema operativo.
+
+## Seguridad y compatibilidad
+
+- El SQL normal sigue siendo un volcado estándar, con nombres explícitos de columnas (`--complete-insert`) y fechas en UTC (`--tz-utc`). El manifiesto firmado por HMAC incluye tamaño, SHA-256, versión, identidad del servidor, estructura y, cuando es compatible, información `external_sql` de motor, huella lógica, migraciones y cifrado. Los SQL locales anteriores siguen sujetos a las reglas de restauración existentes. Las copias externas necesitan el manifiesto compatible de la misma versión. No se admite un SQL arbitrario ni manipulado. El nuevo campo firmado `purpose` identifica las copias preventivas; los manifiestos anteriores sin ese campo siguen siendo legibles.
+- Se exige misma versión oficial, migraciones y esquema compatibles. MySQL y MariaDB representan algunos tipos, especialmente JSON, de forma diferente. La importación integrada preserva la estructura de destino; no sustituya la estructura de un motor por la del otro con un volcado completo. El cruce entre MySQL y MariaDB está habilitado sin configuración experimental, sujeto a las verificaciones de compatibilidad. La antigua variable `BACKUP_PORTABLE_CROSS_ENGINE_TEST` ya no se utiliza y puede retirarse del `.env`.
+- Las copias y los archivos temporales contienen datos personales sin cifrado general del archivo: custódielos en almacenamiento privado; no los publique en GitHub ni en correos. La credencial de traslado se obtiene desde el administrador de origen con contraseña y confirmación de custodia. AES-256-GCM protege la APP_KEY con un código aleatorio separado; se vincula al manifiesto y Asovec comprueba una validez de una hora. Quien consiga ambos valores podrá descifrar la APP_KEY fuera de Asovec incluso después de caducar: custódielos por separado, solo para instalaciones de confianza. No se muestra ni se cambia la APP_KEY del destino, ni se guarda la clave original en los archivos temporales. HTTPS obligatorio fuera de local/testing. No se añade Sodium. La alternativa avanzada de APP_KEY manual se conserva.
+- La importación externa tiene un único procedimiento: restablece los campos de doble factor de los usuarios importados y conserva sus hashes de contraseña. Se invalidan las vistas previas de revisiones anteriores. Siempre se conserva el SMTP de destino si es legible y se desactiva el envío de correo. No se trasladan sesiones, caché ni trabajos de ejecución. Los adjuntos y documentos físicos no se incluyen en el SQL; sus referencias pueden requerir el traslado manual de archivos. No se fusionan datos.
+
+## Importación web, paso a paso
+
+1. Actualice origen y destino a la misma versión oficial. Si existe restauración activa o recuperación pendiente, resuélvala antes de actualizar. No borre los archivos de bloqueo. Descargue una copia del destino y de sus archivos importantes. No pruebe en producción.
+2. Desde el origen, Configuración > Copias de seguridad: cree una copia SQL y descargue su manifiesto JSON. Debe indicar «Manifiesto para traslado externo disponible». Obtenga la credencial cifrada y su código de apertura para esa misma copia. Los errores de contraseña se presentan en el formulario de credencial correspondiente.
+3. En destino revise «Esquema de importación SQL externa», «Importación SQL externa web directa», sesiones, caché y clientes nativos. El fallo de «Arranque independiente efectivo» no impide la importación externa directa. Los diagnósticos son comprobaciones previas, no una prueba real de importación. Realice primero las pruebas en instalaciones aisladas y compruebe la recuperación antes de utilizar el sistema en producción.
+4. Abra «Importar copia SQL de otra instalación». Seleccione SQL, JSON, credencial y código, la contraseña de administrador de destino, y confirme la confianza en el origen. Pulse «Cargar, verificar y mostrar resumen». Se muestra el porcentaje real de transmisión del navegador; al completarse se indica que el servidor está verificando y preparando datos. No se puede pulsar de nuevo mientras dure la operación. Las comprobaciones y la preparación privada todavía no sustituyen los datos de negocio. La vista previa se abre por GET autenticado, vinculado al administrador que la generó, sin volver a enviar la clave original. Caduca en 30 minutos; las abandonadas se purgan en una importación posterior. Cancelar elimina la vista previa.
+5. Revise las tablas, origen, destino y recuentos. Elija exactamente la base de destino. Cierre otras pestañas del destino, detenga colas, cron y cualquier otro escritor externo, disponga de la copia previa descargada y escriba `RESTAURAR nombre_de_base`. Confirme con la contraseña de destino. Si otra petición tiene el bloqueo compartido, el inicio se rechaza antes de importar; vuelva a intentarlo cuando termine esa actividad. El botón se deshabilita durante el proceso.
+6. Se registra una operación de consulta privada, se invalida la sesión que inició la operación, se verifica nuevamente la copia, se activa el mantenimiento y se crea y autentica una copia preventiva en `storage/app/private/asovec-backups/`. Si no puede crearse, no se sustituyen los datos. Tras el registro de recuperación, se aplican los datos en una transacción InnoDB con inserciones parametrizadas por lotes, se verifican valores, relaciones y recuentos, y se comprueban las secuencias de identificadores (si procede se ajustan después del commit con SQL generado localmente). Se conserva la estructura SQL del destino y se invalidan las sesiones anteriores. No se ejecuta un SQL externo como script.
+7. Mantenga la pestaña abierta. La aplicación muestra fases registradas realmente; no inventa un porcentaje de la transacción. Si el servidor solo dispone de un trabajador PHP, la consulta del estado puede esperar a que este responda. Al terminar verá el resultado y la copia preventiva, identificada además en el listado y el historial de copias. Inicie sesión con las credenciales de origen y compruebe Asociación, socios, cuotas, eventos, importes, totales y correo desactivado. No comparta el enlace de estado, que contiene un secreto de consulta.
+
+## Límites iniciales y recuperación
+
+La verificación sigue limitada a 128 MiB por SQL y 256 MiB de datos preparados, además de los límites reales de subida, disco y PHP. Para la importación web directa se impone inicialmente un límite adicional de **32 MiB de filas preparadas o 50.000 registros de negocio**. Es una protección inicial, no una garantía de duración; la copia preventiva de destino y las consultas pueden necesitar recursos adicionales. La aplicación ofrece la alternativa de terminal para copias mayores. No se modifican los límites del alojamiento ni se promete completar una importación si el servidor termina la petición. El intento de no abortar por desconexión del navegador no evita los límites de PHP-FPM, Apache, proxy o proveedor.
+
+Si falla una operación tras iniciar los cambios, se mantiene el diario de recuperación y se intenta restaurar la copia preventiva. Si se recupera correctamente, se registra `rolled_back`; si también falla la recuperación, se mantiene el mantenimiento y el bloqueo, con la copia previa identificada. Una solicitud que nunca arrancó (`queued`) puede caducar de forma segura tras 300 segundos si se pueden adquirir los bloqueos y no hay mantenimiento ni recuperación pendiente. Las operaciones que ya empezaron nunca se liberan por el simple transcurso del tiempo. Un límite del servidor o caída de PHP puede dejar una operación pendiente de revisión; no repita la importación, no borre bloqueos ni fuerce `artisan up`. Consulte el enlace de estado y, si es preciso, la recuperación CLI existente. Un error de red no prueba que la operación haya fallado ni que haya terminado.
+
+### Terminal (alternativa documentada, no procedimiento web habitual)
+
+Para verificar sin sustituir datos:
+
+```sh
+php artisan asovec:sql-import /ruta/copia.sql --check
+```
+
+El manifiesto debe estar junto al SQL (`copia.sql.json`) o indicarse con `--manifest`. Introduzca la credencial y el código, o la APP_KEY original, de forma oculta cuando el comando lo solicite. Para importar mediante terminal, detenga todos los escritores y active mantenimiento; ejecute `php artisan asovec:sql-import /ruta/copia.sql`. Revise el resultado y levante el mantenimiento únicamente tras confirmar que no hay recuperación pendiente. Para recuperar una operación bloqueada, consulte los comandos `asovec:restore --help` y `asovec:restore-web --help` y la guía de restauración local; verifique la base y resuelva primero el diario `--recover` cuando exista. `--release` no es una recuperación de datos.
+
+## Validación y pruebas de regresión
+
+Pruebas autónomas disponibles:
+
+```sh
+php tests/Support/external-sql-simulation.php
+php tests/Support/restore-flow-simulation.php
+php tests/Support/transfer-credential-simulation.php
+php tests/Support/restore-launch-simulation.php
+php tests/Support/schema-charset-simulation.php
+node tests/Support/external-web-ui-simulation.cjs
+```
+
+Las pruebas simulan el flujo de servicios, los bloqueos, la copia previa, el estado y la recuperación; las pruebas del lector y del cifrado ejecutan el código real correspondiente. Las de navegador simulan eventos y respuestas de JavaScript. No equivalen a pruebas integrales Laravel/MySQL/MariaDB ni a una prueba real en PHP-FPM. Se han validado manualmente las cuatro combinaciones de motores en instalaciones de prueba (MySQL 8.4.2 y MariaDB 12.3.4); MariaDB → MariaDB se probó en la misma instalación mediante la modalidad externa. Los cruces entre motores se repitieron sin la variable experimental y con el procedimiento unificado. Estas pruebas no certifican otros entornos ni volúmenes de datos.
+
+### Compatibilidad de huella nativa tras una restauración (revisión 1.6.1)
+
+MySQL puede explicitar `CHARACTER SET utf8mb4` junto a `COLLATE utf8mb4_unicode_ci` en `SHOW CREATE TABLE` después de recrear las tablas. La comparación conserva la huella nativa original y acepta únicamente las dos representaciones equivalentes de esa declaración en columnas de texto ordinarias, con el mismo valor por defecto de juego de caracteres e intercalación de tabla. Se mantienen los requisitos de firma HMAC, tamaño y SHA-256 del SQL, identidad de destino, versión, migraciones y estructuras admitidas. No se modifica ningún manifiesto existente. Las variantes no ambiguas que coincidan exactamente con la huella firmada se aceptan en restauración local y en el control de estructura nativa de importaciones externas del mismo motor. La huella lógica y la comprobación de que el destino no cambie entre vista previa y confirmación siguen siendo obligatorias. Otras diferencias estructurales se rechazan.
+
+Pruebas autónomas: `php tests/Support/schema-charset-simulation.php`, `php tests/Support/restore-flow-simulation.php` y `php tests/Support/external-sql-simulation.php`. No sustituyen la prueba real de recuperación en mantenimiento.
+
+Si existe un registro de recuperación pendiente, no se debe abrir el acceso ni modificar el manifiesto. Conserve el código y la configuración compatibles con la copia y utilice el procedimiento de recuperación autenticada `php artisan asovec:restore --recover`. Verifique el estado y los datos antes de liberar el bloqueo web mediante `php artisan asovec:restore-web --release`; solo después de comprobar el resultado y la ausencia del registro pendiente puede salir del mantenimiento.
+
+## Consolidación y límites de validación
+
+La recuperación automática ante un fallo posterior a la importación se ha probado en MySQL; la restauración local CLI en MySQL y la web en MariaDB (Hostinger). El lanzador web local en macOS sigue sin validarse; utilice CLI. No se conserva el doble factor en importaciones externas; su implementación funcional se ha aplazado. Las restauraciones locales no cambian de política. Los archivos AVP antiguos no se importan. Los registros históricos se conservan.
+
+La versión definitiva no incluye los siete archivos inertes de AVP. El actualizador no elimina archivos obsoletos de instalaciones experimentales anteriores. Para consolidar el repositorio, elimine exclusivamente los archivos enumerados en `docs/retirada-avp-1.6.1.md`; no elimine los servicios PortableBackupSchema ni PortableBackupJson, utilizados por SQL.

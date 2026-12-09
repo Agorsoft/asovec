@@ -5,7 +5,7 @@ namespace App\Services;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\Process\Process;
 
-/** Deliberately CLI-only. The operator must stop all other database writers. */
+/** Native local restore stays CLI-only; external web import is permitted under the exclusive request fence. */
 final class DatabaseRestore
 {
     public function __construct(private DatabaseBackup $backups) {}
@@ -15,9 +15,13 @@ final class DatabaseRestore
         return $this->backups->directory().'/.restore-pending.json';
     }
 
-    private function requireMaintenance(): void
+    private function requireMaintenance(bool $directWeb = false): void
     {
-        if (PHP_SAPI !== 'cli' || config('app.maintenance.driver', 'file') !== 'file' || ! app()->isDownForMaintenance()) {
+        if ($directWeb) {
+            WebRestoreGate::assertDirectRequest();
+            if (! WebRestoreGate::active()) throw new BackupSafetyException('Falta el registro activo de importación web.');
+        }
+        if ((! $directWeb && PHP_SAPI !== 'cli') || config('app.maintenance.driver', 'file') !== 'file' || ! app()->isDownForMaintenance()) {
             throw new BackupSafetyException('Se requiere terminal y modo mantenimiento local (php artisan down). Detenga también todos los procesos que escriban en la base de datos.');
         }
     }
@@ -37,13 +41,14 @@ final class DatabaseRestore
     /** Allow known schema-compatible upgrades only; retain signed schema/migrations/target checks. */
     public static function compatibleVersion(?string $backup, ?string $installed): bool
     {
-        return $backup !== null && ($backup === $installed || ($backup === '1.5.0' && $installed === '1.5.1') || ($installed === '1.6.0' && in_array($backup, ['1.5.0', '1.5.1'], true)));
+        return $backup !== null && ($backup === $installed || ($backup === '1.5.0' && $installed === '1.5.1') || ($installed === '1.6.0' && in_array($backup, ['1.5.0', '1.5.1'], true)) || ($installed === '1.6.1' && in_array($backup, ['1.5.0', '1.5.1', '1.6.0'], true)));
     }
 
     private function assertSchema(DatabaseNativeConnection $target, array $data): void
     {
-        $schema = DatabaseBackupManifest::schema($target);
-        if (! $schema['supported'] || $schema['schema_sha256'] !== ($data['schema_sha256'] ?? null) || $schema['migrations_sha256'] !== ($data['migrations_sha256'] ?? null)) {
+        $schema = DatabaseBackupManifest::schema($target, true);
+        $matches = in_array($data['schema_sha256'] ?? null, [$schema['schema_sha256'], ...$schema['equivalent_schema_sha256']], true);
+        if (! $schema['supported'] || ! $matches || $schema['migrations_sha256'] !== ($data['migrations_sha256'] ?? null)) {
             throw new BackupSafetyException('La estructura o el historial de migraciones no coincide con la copia.');
         }
     }
@@ -88,9 +93,9 @@ final class DatabaseRestore
         return $entry;
     }
 
-    private function import(DatabaseNativeConnection $target, array $data, $file): void
+    private function import(DatabaseNativeConnection $target, array $data, $file, bool $directWeb = false): void
     {
-        $this->requireMaintenance();
+        $this->requireMaintenance($directWeb);
         $target->assertClientTarget();
         if (! rewind($file)) throw new BackupSafetyException('No se pudo leer la copia.');
         // Never allow reconnect, LOCAL INFILE or shell client commands; never use --force.
@@ -121,46 +126,74 @@ final class DatabaseRestore
             $this->confirm($target, $confirmation);
             $target->assertClientTarget();
             [$data, $input] = $this->inspect($name, $target);
-            $priorInput = null;
             try {
-                // The lock is already held, so create the mandatory backup without reacquiring it.
-                $this->reportProgress($progress, 'backing_up');
-                $prior = $create(3000);
-                [$priorData, $priorInput] = $this->inspect($prior, $target);
-                $entry = ['id' => bin2hex(random_bytes(16)), 'started_at' => gmdate(DATE_ATOM), 'selected' => $name, 'prior' => $prior, 'target_sha256' => $target->fingerprint, 'status' => 'running'];
-                $this->savePending($entry);
+                return $this->restorePrepared($target, $name, $create, fn () => $this->import($target, $data, $input), $progress, $afterImport);
+            } finally { fclose($input); }
+        }, true);
+    }
+
+    /** Import only the authenticated, locally staged rows of a standard external SQL dump. */
+    public function restoreExternal(string $name, string $confirmation, ExternalSqlBackup $external, ?callable $progress = null, ?callable $afterImport = null, bool $directWeb = false): array
+    {
+        $this->requireMaintenance($directWeb);
+        return $this->backups->exclusive(function ($create) use ($name, $confirmation, $external, $progress, $afterImport, $directWeb): array {
+            if ($this->backups->hasPendingRestore()) throw new BackupSafetyException('Hay una restauración sin finalizar. Utilice --recover.');
+            $target = new DatabaseNativeConnection();
+            $this->confirm($target, $confirmation);
+            $target->assertClientTarget();
+            [$stage, $files, $schema] = $external->openStage($name, $target);
+            try {
+                if ($directWeb) $external->assertWebSize($stage);
+                return $this->restorePrepared($target, $name, $create, function () use ($external, $stage, $files, $schema, $target, $directWeb): void {
+                    $external->apply($stage, $files, $schema, $directWeb);
+                    $fresh = new DatabaseNativeConnection();
+                    if ($fresh->fingerprint !== $target->fingerprint) throw new BackupSafetyException('La conexión cambió durante la importación SQL externa.');
+                    $fresh->assertClientTarget();
+                }, $progress, $afterImport, $directWeb);
+            } finally { foreach ($files as $file) fclose($file); }
+        }, true);
+    }
+
+    /** Common recovery journal; the preventive backup is always native to the destination. */
+    private function restorePrepared(DatabaseNativeConnection $target, string $name, callable $create, callable $importer, ?callable $progress, ?callable $afterImport, bool $directWeb = false): array
+    {
+        $priorInput = null;
+        try {
+            $this->reportProgress($progress, 'backing_up');
+            $prior = $create($directWeb ? 90 : 3000, 'preventive');
+            [$priorData, $priorInput] = $this->inspect($prior, $target);
+            $entry = ['id' => bin2hex(random_bytes(16)), 'started_at' => gmdate(DATE_ATOM), 'selected' => $name, 'prior' => $prior, 'target_sha256' => $target->fingerprint, 'status' => 'running'];
+            $this->savePending($entry);
+            try {
+                $this->reportProgress($progress, 'importing', $prior);
+                $importer();
+                if ($afterImport !== null) {
+                    $this->reportProgress($progress, 'verifying');
+                    $afterImport();
+                }
+            } catch (\Throwable) {
                 try {
-                    $this->reportProgress($progress, 'importing');
-                    $this->import($target, $data, $input);
+                    $this->reportProgress($progress, 'recovering');
+                    $this->import($target, $priorData, $priorInput, $directWeb);
                     if ($afterImport !== null) {
                         $this->reportProgress($progress, 'verifying');
                         $afterImport();
                     }
                 } catch (\Throwable) {
-                    try {
-                        $this->reportProgress($progress, 'recovering');
-                        $this->import($target, $priorData, $priorInput);
-                        if ($afterImport !== null) {
-                            $this->reportProgress($progress, 'verifying');
-                            $afterImport();
-                        }
-                    } catch (\Throwable) {
-                        throw new BackupSafetyException('Restauración y recuperación automática fallidas. Mantenga el mantenimiento. Ejecute --recover tras resolver la causa. Copia previa: '.$prior);
-                    }
-                    return $this->finish($entry, 'rolled_back');
+                    throw new BackupSafetyException('Restauración y recuperación automática fallidas. Mantenga el mantenimiento. Ejecute --recover tras resolver la causa. Copia previa: '.$prior);
                 }
-                return $this->finish($entry, 'restored');
-            } finally {
-                fclose($input);
-                if (is_resource($priorInput)) fclose($priorInput);
+                return $this->finish($entry, 'rolled_back');
             }
-        }, true);
+            return $this->finish($entry, 'restored');
+        } finally {
+            if (is_resource($priorInput)) fclose($priorInput);
+        }
     }
 
-    private function reportProgress(?callable $progress, string $phase): void
+    private function reportProgress(?callable $progress, string $phase, ?string $prior = null): void
     {
         // A failed progress write must never interrupt the import or the recovery path.
-        try { if ($progress !== null) $progress($phase); } catch (\Throwable) {}
+        try { if ($progress !== null) $progress($phase, $prior); } catch (\Throwable) {}
     }
 
     public function recover(string $confirmation): array

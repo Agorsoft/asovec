@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Enums\EventType;
+use App\Enums\RegistrationType;
+use Collator;
 use App\Models\Event;
 use App\Models\Registration;
 use Illuminate\Support\Collection;
@@ -12,6 +14,18 @@ class EventRegistrationCsv
 {
     public static function download(Event $event, Collection $registrations): StreamedResponse
     {
+        // Keep the historical registration category, not the current member status.
+        $collator = class_exists(Collator::class) ? new Collator('es_ES') : null;
+        $compareNames = static fn (string $a, string $b): int => $collator?->compare($a, $b) ?: strcasecmp($a, $b);
+
+        $registrations = $registrations->sort(static function (Registration $a, Registration $b) use ($compareNames): int {
+            return (($a->registration_type !== RegistrationType::Socio) <=> ($b->registration_type !== RegistrationType::Socio))
+                ?: $compareNames((string) $a->member?->last_name, (string) $b->member?->last_name)
+                ?: $compareNames((string) $a->member?->first_name, (string) $b->member?->first_name)
+                ?: ($a->registration_sequence <=> $b->registration_sequence)
+                ?: ($a->id <=> $b->id);
+        });
+
         return response()->streamDownload(function () use ($event, $registrations): void {
             $stream = fopen('php://output', 'w');
 
@@ -52,9 +66,9 @@ class EventRegistrationCsv
 
                 fputcsv($stream, [
                     $registration->registration_number,
-                    $registration->member?->full_name,
+                    $registration->member?->full_name_reversed,
                     $registration->registration_type?->value,
-                    $registration->sponsorMember?->full_name,
+                    $registration->sponsorMember?->full_name_reversed,
                     $registration->status?->value,
                     ...($isSale ? array_values($registration->saleQuantities()) : []),
                     number_format($base, 2, ',', '.'),

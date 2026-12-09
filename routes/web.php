@@ -48,6 +48,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->middleware('throttle:5,1')->name('asovec.restore.start');
     Route::get('asovec/copias/{name}', \App\Http\Controllers\DatabaseBackupDownloadController::class)
         ->name('asovec.backups.download');
+    Route::post('asovec/sql/credencial', [\App\Http\Controllers\ExternalSqlBackupController::class, 'credential'])->middleware('throttle:5,1')->name('asovec.sql.credential');
+    Route::post('asovec/sql/verificar', [\App\Http\Controllers\ExternalSqlBackupController::class, 'preview'])->withoutMiddleware(\App\Http\Middleware\SyncDailyStatuses::class)->middleware('throttle:5,1')->name('asovec.sql.preview');
+    Route::get('asovec/sql/resumen/{name}', [\App\Http\Controllers\ExternalSqlBackupController::class, 'summary'])->where('name', 'asovec-sql-import-[a-f0-9]{32}')->withoutMiddleware(\App\Http\Middleware\SyncDailyStatuses::class)->name('asovec.sql.summary');
+    Route::post('asovec/sql/restaurar', [\App\Http\Controllers\ExternalSqlBackupController::class, 'start'])->withoutMiddleware(\App\Http\Middleware\SyncDailyStatuses::class)->middleware('throttle:5,1')->name('asovec.sql.start');
+    Route::post('asovec/sql/cancelar', [\App\Http\Controllers\ExternalSqlBackupController::class, 'discard'])->name('asovec.sql.discard');
     Route::get('socios/{member}/consentimiento', [ConsentSheetController::class, 'show'])
         ->name('members.consent.print');
     Route::get('asociacion/{association}/mandato-sepa', AssociationSepaMandateController::class)

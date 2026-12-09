@@ -5,6 +5,21 @@ namespace App\Services;
 /** A local, database-independent fence for web requests and known scheduled writers. */
 final class WebRestoreGate
 {
+    public const DIRECT_LOCK_ATTRIBUTE = 'asovec.direct_sql_restore_lock';
+
+    /** The resource is assigned only by the first global middleware after acquiring LOCK_EX. */
+    public static function directRequestLocked(): bool
+    {
+        $request = request();
+        return $request->isMethod('POST') && $request->is('asovec/sql/restaurar')
+            && is_resource($request->attributes->get(self::DIRECT_LOCK_ATTRIBUTE));
+    }
+
+    public static function assertDirectRequest(): void
+    {
+        if (! self::directRequestLocked()) throw new BackupSafetyException('No se ha adquirido el bloqueo exclusivo de importación web.');
+    }
+
     public static function directory(): string
     {
         return (new DatabaseBackup())->directory();

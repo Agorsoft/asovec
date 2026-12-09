@@ -70,3 +70,41 @@ test('exportacion de evento contiene importes espanoles y totales', function () 
     expect($csv)->toContain('1.250,50;6,00;3,00;1.253,50')
         ->toContain('TOTALES;;;;;1;0;2;1.250,50;6,00;3,00;1.253,50');
 });
+
+test('exportacion ordena socios antes de otros participantes por apellidos y nombre', function () {
+    $event = new \App\Models\Event(['name' => 'Salida']);
+    $make = function ($number, $type, $first, $last) {
+        $record = new \App\Models\Registration([
+            'registration_number' => $number, 'registration_type' => $type,
+            'status' => \App\Enums\RegistrationStatus::Pendiente,
+            'amount' => 10, 'discount_amount' => 0, 'surcharge_amount' => 0,
+        ]);
+        $record->setRelation('member', new Member(['first_name' => $first, 'last_name' => $last]));
+        $record->setRelation('sponsorMember', $type === \App\Enums\RegistrationType::Acompanante
+            ? new Member(['first_name' => 'Luis', 'last_name' => 'Vidal']) : null);
+
+        return $record;
+    };
+    $type = \App\Enums\RegistrationType::class;
+    $records = collect([
+        $make('N1', $type::NoSocio, 'Ana', 'Alonso'),
+        $make('S2', $type::Socio, 'Zoe', 'Vidal'),
+        $make('A1', $type::Acompanante, 'Eva', 'Zamora'),
+        $make('S1', $type::Socio, 'Ana', 'Vidal'),
+        $make('S0', $type::Socio, 'Luis', 'Gil'),
+    ]);
+    $response = \App\Services\EventRegistrationCsv::download($event, $records);
+    ob_start();
+    try {
+        $response->sendContent();
+        $csv = ob_get_contents();
+    } finally {
+        ob_end_clean();
+    }
+    $rows = array_map(fn ($line) => str_getcsv($line, ';', '"', ''), explode("\n", trim($csv)));
+    $data = array_values(array_filter($rows, fn ($row) => in_array($row[0], ['S0', 'S1', 'S2', 'N1', 'A1'], true)));
+    expect(array_column($data, 0))->toBe(['S0', 'S1', 'S2', 'N1', 'A1'])
+        ->and(array_column($data, 1))->toBe(['Gil, Luis', 'Vidal, Ana', 'Vidal, Zoe', 'Alonso, Ana', 'Zamora, Eva'])
+        ->and($data[4][3])->toBe('Vidal, Luis')
+        ->and($csv)->toContain('TOTALES;;;;;50,00;0,00;0,00;50,00');
+});
