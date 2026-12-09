@@ -30,13 +30,19 @@ El instalador crea `.env` con permisos restrictivos y una clave aleatoria de 32 
 - `php install.php --help`: muestra la ayuda.
 - `php install.php --build-assets`: recompila los recursos incluso si ya existen. Requiere Node y npm; es apropiado si se duda de que los recursos incluidos correspondan al código. La comprobación del manifiesto detecta archivos ausentes, no demuestra que los recursos estén actualizados.
 - `php install.php --resume`: reintenta una preparación interrumpida únicamente si `.env` declara `APP_INSTALLED=false`, contiene una clave válida y coincide exactamente con `.env.example` salvo por esa clave. Si el wizard ya modificó el archivo, se rechaza la reanudación automática. No altera el `.env` existente. No usar en una instalación que haya tenido datos o cuyo estado sea incierto. Si el wizard ya empezó y falló, revisar primero el estado de la base de datos; no borrar nada automáticamente.
-- `php install.php --composer=/ruta/composer.phar`: usa un Composer alternativo. Para ejecutables sin extensión `.phar`, se ejecuta directamente el programa indicado. Verificar que Composer usa el mismo PHP que Asovec.
+- `php install.php --composer=/ruta/composer.phar`: usa un Composer alternativo. También admite un archivo PHP de Composer sin extensión `.phar`. El instalador lo ejecuta con el mismo PHP CLI que lo inició, aunque el PHP predeterminado del servidor sea distinto. Detecta `composer`, `composer2` y `composer.phar`; los envoltorios de shell no se admiten: indicar el archivo PHP/PHAR real.
 
 El código de Asovec 1.6.1 revisado (commit `57b8638`) utiliza `livewire/flux`, no Flux Pro; no necesita credenciales de Flux Pro. Si en futuras versiones Composer necesita acceso a paquetes privados, configurar sus credenciales mediante el mecanismo habitual de Composer; no incorporar contraseñas ni tokens al repositorio. El instalador conserva los scripts oficiales de Composer, incluidos los de recursos PDF; no utiliza `composer update` ni ignora requisitos de plataforma. Si aparecen avisos de fuentes PDF, comprobar posteriormente la generación de documentos.
 
 ## En un servidor
 
-El procedimiento es el mismo por SSH. Si el hosting tiene varias versiones de PHP, utilizar el ejecutable CLI correspondiente a la versión web. Confirmar que Composer usa también esa versión. La configuración de dominio, permisos, HTTPS, base de datos, credenciales de Composer y tareas programadas depende del proveedor. El instalador no realiza esas tareas ni cambia la configuración del servidor. Para una distribución sin Node, publicar recursos compilados que correspondan exactamente a la versión del código.
+El procedimiento es el mismo por SSH. Si el hosting tiene varias versiones de PHP, utilizar el ejecutable CLI correspondiente a la versión web. El instalador ejecuta Composer con ese mismo PHP y antepone su directorio al PATH de los procesos hijos. Por ejemplo, en Hostinger con PHP 8.5:
+
+```sh
+/opt/alt/php85/usr/bin/php install.php --composer=/usr/local/bin/composer2
+```
+
+Si una preparación nueva quedó interrumpida tras crear `.env`, añadir `--resume` al comando. La configuración de dominio, permisos, HTTPS, base de datos, credenciales de Composer y tareas programadas depende del proveedor. El instalador no realiza esas tareas ni cambia la configuración del servidor. Para una distribución sin Node, publicar recursos compilados que correspondan exactamente a la versión del código.
 
 Windows nativo no está validado; los scripts actuales de Composer incluyen comandos Unix. Esta edición se limita a Linux y macOS. WSL requiere su propio entorno Linux y no se ha probado.
 

@@ -25,6 +25,51 @@ function runCommand(array $command): void
     }
 }
 
+/** Resolve a PHP Composer entry point, not a shell wrapper. */
+function composerCommand(?string $requested): array
+{
+    $candidates = [];
+    if ($requested !== null && str_contains($requested, '/')) {
+        $candidates[] = $requested;
+    } else {
+        foreach ($requested === null ? ['composer', 'composer2', 'composer.phar'] : [$requested] as $name) {
+            foreach (explode(PATH_SEPARATOR, (string) getenv('PATH')) as $directory) {
+                if ($directory !== '') {
+                    $candidates[] = $directory.'/'.$name;
+                }
+            }
+        }
+        if ($requested === null) {
+            $candidates[] = __DIR__.'/composer.phar';
+        }
+    }
+
+    foreach ($candidates as $candidate) {
+        $path = realpath($candidate);
+        if ($path === false || ! is_file($path) || ! is_readable($path)) {
+            continue;
+        }
+        $header = file_get_contents($path, false, null, 0, 4096);
+        if (! is_string($header) || ! preg_match('/\A(?:#![^\r\n]*\r?\n)?<\?php\b/', $header)) {
+            continue;
+        }
+        $command = [PHP_BINARY, $path];
+        $process = proc_open([...$command, '--version'], [0 => STDIN, 1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, __DIR__);
+        if (! is_resource($process)) {
+            continue;
+        }
+        $output = stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+        if (proc_close($process) === 0 && is_string($output) && preg_match('/\bComposer version 2\./i', $output)) {
+            echo $output;
+
+            return $command;
+        }
+    }
+
+    stop('No se encontró Composer 2 ejecutable con este PHP. Indique --composer=/ruta/al/composer.phar o al archivo PHP de Composer (no un script de shell).');
+}
+
 function jsonFile(string $path): array
 {
     $data = json_decode((string) file_get_contents($path), true);
@@ -83,10 +128,13 @@ if (in_array('--help', $options, true)) {
     echo "Uso: php install.php [--resume] [--build-assets] [--composer=/ruta/composer]\n";
     exit(0);
 }
-$composer = 'composer';
+$composer = null;
 foreach ($options as $option) {
     if (str_starts_with($option, '--composer=')) {
         $composer = substr($option, 11);
+        if ($composer === '') {
+            stop('Indique una ruta válida en --composer.');
+        }
     } elseif (! in_array($option, ['--resume', '--build-assets'], true)) {
         stop('Opción desconocida. Use --help.');
     }
@@ -167,8 +215,11 @@ if ($missing) {
     stop('Extensiones PHP ausentes: '.implode(', ', $missing));
 }
 step('Composer');
-$composerCommand = str_ends_with($composer, '.phar') ? [PHP_BINARY, $composer] : [$composer];
-runCommand([...$composerCommand, '--version']);
+// Keep PHP subprocesses consistent even when the hosting default is older.
+if (! putenv('PATH='.dirname(PHP_BINARY).PATH_SEPARATOR.(string) getenv('PATH'))) {
+    stop('No se pudo preparar PATH para los procesos de Composer.');
+}
+$composerCommand = composerCommand($composer);
 $build = in_array('--build-assets', $options, true) || ! assetsReady();
 if ($build) {
     step('Node.js y npm (necesarios para compilar)');
