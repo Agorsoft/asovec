@@ -69,7 +69,7 @@ namespace Illuminate\Support\Facades {
                 throw new \Exception('Unexpected command');
             }
 
-return 0;
+            return 0;
         }
     }
 }
@@ -195,7 +195,7 @@ namespace App\Services {
                 throw new BackupSafetyException('wrong owner');
             }
 
-return [];
+            return [];
         }
 
         public function check($name): void
@@ -332,7 +332,7 @@ namespace {
             return new ExternalSqlBackup;
         }
 
-return new class
+        return new class
         {
             public function isDownForMaintenance()
             {
@@ -362,7 +362,7 @@ return new class
                 return (object) ['Create Table' => $GLOBALS['schemaDDL'] ?? 'CREATE TABLE `migrations` (`id` int) ENGINE=InnoDB AUTO_INCREMENT=2 DEFAULT CHARSET=utf8mb4'];
             }
 
-return (object) ['n' => 0];
+            return (object) ['n' => 0];
         }
 
         public function select($sql, $args = [])
@@ -654,18 +654,18 @@ return (object) ['n' => 0];
             $GLOBALS['state'] = 'direct recovery prior';
             $GLOBALS['failImports'] = 1;
             $token = $web->runDirect($stage, 'RESTAURAR isolated_test', 'test-admin', $attempt, $endSession);
-            check($web::status($token)['phase'] === 'blocked' && $web::status($token)['prior'] !== null && $GLOBALS['down'] && $gate::active() && $b->hasPendingRestore(),'direct double failure keeps recovery fence and preventive name');
+            check($web::status($token)['phase'] === 'blocked' && $web::status($token)['prior'] !== null && $GLOBALS['down'] && $gate::active() && $b->hasPendingRestore(), 'direct double failure keeps recovery fence and preventive name');
         } finally {
             request()->direct = false;
             $gate::unlock($directLock);
         }
         $r->recover('RESTAURAR isolated_test');
         $web->release('LIBERAR isolated_test');
-        check($GLOBALS['state'] === 'direct recovery prior' && ! $b->hasPendingRestore() && ! $gate::active() && $GLOBALS['down'],'direct interruption can use existing explicit CLI recovery');
+        check($GLOBALS['state'] === 'direct recovery prior' && ! $b->hasPendingRestore() && ! $gate::active() && $GLOBALS['down'], 'direct interruption can use existing explicit CLI recovery');
         $GLOBALS['down'] = false;
-        check($GLOBALS['detachedLaunches'] === $initialLaunches,'all direct paths avoided detached launcher');
+        check($GLOBALS['detachedLaunches'] === $initialLaunches, 'all direct paths avoided detached launcher');
     } finally {
-        $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($GLOBALS['storage'],FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::CHILD_FIRST);
+        $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($GLOBALS['storage'], FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST);
         foreach ($it as $file) {
             $file->isDir() ? rmdir($file->getPathname()) : unlink($file->getPathname());
         }rmdir($GLOBALS['storage']);

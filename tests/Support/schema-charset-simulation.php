@@ -41,6 +41,6 @@ $literalExplicit = str_replace("'España'", "'start\n  `fake` varchar(255) CHARA
 check(! equivalent($literalImplicit, $literalExplicit), 'quoted multiline literal not normalized');
 $commentImplicit = str_replace('PRIMARY KEY', "/* note\n  `fake` varchar(255) COLLATE utf8mb4_unicode_ci */\n  PRIMARY KEY", $implicit);
 $commentExplicit = str_replace('PRIMARY KEY', "/* note\n  `fake` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci */\n  PRIMARY KEY", $explicit);
-check(! equivalent($commentImplicit,$commentExplicit), 'comment text not normalized');
-$escape = str_replace("'España'","'a\\b'",$explicit);
-check(! equivalent(str_replace("'España'","'a\\b'",$implicit),$escape),'ambiguous escaping fails closed');
+check(! equivalent($commentImplicit, $commentExplicit), 'comment text not normalized');
+$escape = str_replace("'España'", "'a\\b'", $explicit);
+check(! equivalent(str_replace("'España'", "'a\\b'", $implicit), $escape), 'ambiguous escaping fails closed');

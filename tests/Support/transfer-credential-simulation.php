@@ -37,4 +37,4 @@ reject(fn () => C::unlock('bad', $c['code'], $hash), 'malformed');
 $nonce = random_bytes(12);
 $tag = '';
 $expired = openssl_encrypt(json_encode(['key' => $key, 'manifest' => $hash, 'expires' => time() - 1]), 'aes-256-gcm', hex2bin($c['code']), OPENSSL_RAW_DATA, $nonce, $tag, 'asovec-sql-transfer-v1', 16);
-reject(fn () => C::unlock('ASOVEC1.'.base64_encode($nonce.$tag.$expired),$c['code'],$hash),'expired');
+reject(fn () => C::unlock('ASOVEC1.'.base64_encode($nonce.$tag.$expired), $c['code'], $hash), 'expired');

@@ -188,52 +188,52 @@ class MembersTable
             ->recordActions([
                 ActionGroup::make([
                     ViewAction::make()
-                    ->url(fn (?Member $record): string => $record
-                        ? ($record->isNoSocio()
-                            ? MemberResource::getUrl('view-non-member', ['record' => $record])
-                            : MemberResource::getUrl('view', ['record' => $record]))
-                        : MemberResource::getUrl('index')
-                    ),
+                        ->url(fn (?Member $record): string => $record
+                            ? ($record->isNoSocio()
+                                ? MemberResource::getUrl('view-non-member', ['record' => $record])
+                                : MemberResource::getUrl('view', ['record' => $record]))
+                            : MemberResource::getUrl('index')
+                        ),
                     EditAction::make()
-                    ->url(fn (?Member $record): string => $record
-                        ? ($record->isNoSocio()
-                            ? MemberResource::getUrl('edit-non-member', ['record' => $record])
-                            : MemberResource::getUrl('edit', ['record' => $record]))
-                        : MemberResource::getUrl('index')
-                    ),
+                        ->url(fn (?Member $record): string => $record
+                            ? ($record->isNoSocio()
+                                ? MemberResource::getUrl('edit-non-member', ['record' => $record])
+                                : MemberResource::getUrl('edit', ['record' => $record]))
+                            : MemberResource::getUrl('index')
+                        ),
                     Action::make('pasarASocio')
-                    ->label('Pasar a Socio')
-                    ->icon('heroicon-o-arrow-up-circle')
-                    ->color('success')
-                    ->visible(fn (?Member $record): bool => $record?->isNoSocio() ?? false)
-                    ->requiresConfirmation()
-                    ->modalHeading(fn (?Member $record): string => $record
-                        ? "Convertir a {$record->first_name} {$record->last_name} en Socio"
-                        : 'Convertir a Socio'
-                    )
-                    ->modalDescription('Se asignará el siguiente número de socio correlativo. Podrá completar los datos restantes en el formulario de edición.')
-                    ->action(function (?Member $record): void {
-                        if (! $record) {
-                            return;
-                        }
+                        ->label('Pasar a Socio')
+                        ->icon('heroicon-o-arrow-up-circle')
+                        ->color('success')
+                        ->visible(fn (?Member $record): bool => $record?->isNoSocio() ?? false)
+                        ->requiresConfirmation()
+                        ->modalHeading(fn (?Member $record): string => $record
+                            ? "Convertir a {$record->first_name} {$record->last_name} en Socio"
+                            : 'Convertir a Socio'
+                        )
+                        ->modalDescription('Se asignará el siguiente número de socio correlativo. Podrá completar los datos restantes en el formulario de edición.')
+                        ->action(function (?Member $record): void {
+                            if (! $record) {
+                                return;
+                            }
 
-                        $nextNumber = Association::nextMemberNumber();
+                            $nextNumber = Association::nextMemberNumber();
 
-                        $record->update([
-                            'member_type' => MemberType::Socio->value,
-                            'member_number' => (string) $nextNumber,
-                            'status' => MemberStatus::Pendiente->value,
-                        ]);
+                            $record->update([
+                                'member_type' => MemberType::Socio->value,
+                                'member_number' => (string) $nextNumber,
+                                'status' => MemberStatus::Pendiente->value,
+                            ]);
 
-                        Notification::make()
-                            ->success()
-                            ->title('Convertido a Socio')
-                            ->body("Número de socio asignado: {$nextNumber}. Use el botón Editar para completar los datos.")
-                            ->send();
-                    })
-                    ->successRedirectUrl(fn (?Member $record): string => $record
-                        ? MemberResource::getUrl('edit', ['record' => $record->id])
-                        : MemberResource::getUrl('index')),
+                            Notification::make()
+                                ->success()
+                                ->title('Convertido a Socio')
+                                ->body("Número de socio asignado: {$nextNumber}. Use el botón Editar para completar los datos.")
+                                ->send();
+                        })
+                        ->successRedirectUrl(fn (?Member $record): string => $record
+                            ? MemberResource::getUrl('edit', ['record' => $record->id])
+                            : MemberResource::getUrl('index')),
                 ]),
             ])
             ->toolbarActions([])
@@ -242,17 +242,17 @@ class MembersTable
                     ->label('Exportar seleccionados')
                     ->icon('heroicon-o-arrow-down-tray')
                     ->schema([
-                    CheckboxList::make('optional_columns')
-                        ->label('Columnas opcionales')
-                        ->options([
-                            'gender' => 'Género',
-                            'birth_date' => 'Fecha Nac.',
-                            'payment_method' => 'Método Pago',
-                            'last_paid_date' => 'Fecha Última Cuota',
-                            'period_type' => 'Tipo Período',
-                            'custom_amount' => 'Importe',
-                        ])
-                        ->columns(2),
+                        CheckboxList::make('optional_columns')
+                            ->label('Columnas opcionales')
+                            ->options([
+                                'gender' => 'Género',
+                                'birth_date' => 'Fecha Nac.',
+                                'payment_method' => 'Método Pago',
+                                'last_paid_date' => 'Fecha Última Cuota',
+                                'period_type' => 'Tipo Período',
+                                'custom_amount' => 'Importe',
+                            ])
+                            ->columns(2),
                     ])
                     ->modalHeading('Exportar socios seleccionados')
                     ->modalSubmitActionLabel('Descargar CSV')

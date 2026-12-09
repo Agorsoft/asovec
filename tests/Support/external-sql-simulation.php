@@ -160,6 +160,6 @@ try {
 // Initial web envelope does not affect the CLI reader limit.
 $external = new ExternalSqlBackup(new DatabaseBackup);
 $external->assertWebSize(['files' => [['bytes' => ExternalSqlBackup::MAX_WEB_STAGE]], 'counts' => [ExternalSqlBackup::MAX_WEB_ROWS]]);
-check(true,'direct web size limits accept their exact boundaries');
-reject(fn () => $external->assertWebSize(['files' => [['bytes' => ExternalSqlBackup::MAX_WEB_STAGE + 1]], 'counts' => [1]]),'web rejects excessive staged bytes');
-reject(fn () => $external->assertWebSize(['files' => [['bytes' => 1]], 'counts' => [ExternalSqlBackup::MAX_WEB_ROWS + 1]]),'web rejects excessive row count');
+check(true, 'direct web size limits accept their exact boundaries');
+reject(fn () => $external->assertWebSize(['files' => [['bytes' => ExternalSqlBackup::MAX_WEB_STAGE + 1]], 'counts' => [1]]), 'web rejects excessive staged bytes');
+reject(fn () => $external->assertWebSize(['files' => [['bytes' => 1]], 'counts' => [ExternalSqlBackup::MAX_WEB_ROWS + 1]]), 'web rejects excessive row count');

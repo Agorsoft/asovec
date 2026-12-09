@@ -953,7 +953,7 @@ CODE;
                 throw new \RuntimeException('No se pudo eliminar '.$path);
             }
 
-return;
+            return;
         }
         if (! is_dir($path)) {
             return;
