@@ -5,6 +5,7 @@ namespace App\Filament\Pages;
 use App\Models\DocumentTemplate;
 use App\Models\Member;
 use App\Models\Quota;
+use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Concerns\InteractsWithForms;
@@ -13,6 +14,7 @@ use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use UnitEnum;
@@ -34,8 +36,15 @@ class GenerateDocumentPage extends Page implements HasForms
 
     public ?array $data = [];
 
+    public static function canAccess(): bool
+    {
+        return User::current()?->isAssociationUser() ?? false;
+    }
+
     public function mount(): void
     {
+        abort_unless(static::canAccess(), 403);
+
         $this->form->fill();
     }
 
@@ -48,8 +57,9 @@ class GenerateDocumentPage extends Page implements HasForms
                         Select::make('template_id')
                             ->label('Plantilla')
                             ->options(
-                                DocumentTemplate::orderBy('name')
+                                fn () => DocumentTemplate::orderBy('name')
                                     ->get()
+                                    ->filter(fn (DocumentTemplate $t): bool => ! $t->requiresQuota() || (User::current()?->hasPermission('quotas.view') ?? false))
                                     ->mapWithKeys(fn (DocumentTemplate $t) => [
                                         $t->id => $t->name.' ('.$t->type->getLabel().')',
                                     ])
@@ -57,6 +67,7 @@ class GenerateDocumentPage extends Page implements HasForms
                             ->required()
                             ->searchable()
                             ->live()
+                            ->afterStateUpdated(fn (Set $set) => $set('quota_id', null))
                             ->helperText('Selecciona la plantilla DOCX que quieres usar.'),
                     ]),
 
@@ -67,6 +78,7 @@ class GenerateDocumentPage extends Page implements HasForms
                             ->required()
                             ->searchable()
                             ->live()
+                            ->afterStateUpdated(fn (Set $set) => $set('quota_id', null))
                             ->options(
                                 Member::orderBy('last_name')
                                     ->orderBy('first_name')
@@ -81,9 +93,9 @@ class GenerateDocumentPage extends Page implements HasForms
                             ->label('Cuota')
                             ->searchable()
                             ->live()
-                            ->visible(fn (Get $get): bool => $this->templateHasQuotaVariables($get('template_id')))
-                            ->required(fn (Get $get): bool => $this->templateHasQuotaVariables($get('template_id')))
-                            ->options(fn (Get $get): array => $get('member_id')
+                            ->visible(fn (Get $get): bool => (User::current()?->hasPermission('quotas.view') ?? false) && $this->templateHasQuotaVariables($get('template_id')))
+                            ->required(fn (Get $get): bool => (User::current()?->hasPermission('quotas.view') ?? false) && $this->templateHasQuotaVariables($get('template_id')))
+                            ->options(fn (Get $get): array => (User::current()?->hasPermission('quotas.view') ?? false) && $get('member_id')
                                 ? Quota::with('quotaType')
                                     ->where('member_id', $get('member_id'))
                                     ->orderByDesc('period_start')
@@ -126,6 +138,8 @@ class GenerateDocumentPage extends Page implements HasForms
 
     private function buildDownloadUrl(): ?string
     {
+        abort_unless(static::canAccess(), 403);
+
         $state = $this->form->getState();
 
         if (empty($state['template_id'])) {
@@ -146,7 +160,10 @@ class GenerateDocumentPage extends Page implements HasForms
             return null;
         }
 
-        if ($this->templateHasQuotaVariables($state['template_id']) && empty($state['quota_id'])) {
+        $requiresQuota = $this->templateHasQuotaVariables($state['template_id']);
+        abort_unless(! $requiresQuota || (User::current()?->hasPermission('quotas.view') ?? false), 403);
+
+        if ($requiresQuota && empty($state['quota_id'])) {
             Notification::make()
                 ->title('Esta plantilla requiere seleccionar una cuota')
                 ->warning()
@@ -160,7 +177,7 @@ class GenerateDocumentPage extends Page implements HasForms
             'member_id' => $state['member_id'],
         ];
 
-        if (! empty($state['quota_id'])) {
+        if ($requiresQuota && ! empty($state['quota_id'])) {
             $params['quota_id'] = $state['quota_id'];
         }
 
@@ -173,18 +190,6 @@ class GenerateDocumentPage extends Page implements HasForms
             return false;
         }
 
-        $template = DocumentTemplate::find((int) $templateId);
-
-        if (! $template) {
-            return false;
-        }
-
-        foreach ($template->detected_variables ?? [] as $var) {
-            if (str_starts_with($var, 'quota.') || str_starts_with($var, 'quota_type.')) {
-                return true;
-            }
-        }
-
-        return false;
+        return DocumentTemplate::find((int) $templateId)?->requiresQuota() ?? false;
     }
 }

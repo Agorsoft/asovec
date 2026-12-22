@@ -7,9 +7,11 @@ use App\Enums\MemberStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\SepaMandateStatus;
 use App\Enums\SepaSequenceType;
+use App\Filament\Components\IbanInput;
 use App\Models\Association;
 use App\Models\Member;
 use App\Models\QuotaType;
+use App\Support\MemberPhoto;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\FileUpload;
@@ -21,9 +23,10 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
-use Illuminate\Support\Carbon;
+use Filament\Schemas\Components\View;
 use Illuminate\Support\Str;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
+use App\Services\AssociationClock;
 
 class MemberForm
 {
@@ -33,8 +36,8 @@ class MemberForm
             ->components([
                 Section::make('Datos personales')
                     ->schema([
-                        TextInput::make('first_name')->label('Nombre')->required()->validationMessages(['required' => 'El nombre es obligatorio.'])->columnSpan(2),
-                        TextInput::make('last_name')->label('Apellidos')->required()->validationMessages(['required' => 'Los apellidos son obligatorios.'])->columnSpan(3),
+                        TextInput::make('first_name')->extraInputAttributes(['style' => 'text-transform: uppercase'])->label('Nombre')->required()->validationMessages(['required' => 'El nombre es obligatorio.'])->columnSpan(2),
+                        TextInput::make('last_name')->extraInputAttributes(['style' => 'text-transform: uppercase'])->label('Apellidos')->required()->validationMessages(['required' => 'Los apellidos son obligatorios.'])->columnSpan(3),
                         TextInput::make('member_number')
                             ->label('Nº de socio')
                             ->maxLength(255)
@@ -43,12 +46,12 @@ class MemberForm
                                 'unique' => 'Ya existe un socio con ese número. Cambie el número antes de guardar.',
                             ])
                             // ->helperText('Se asigna automáticamente al activar si está vacío.')
-                            ->placeholder('Se asigna al activar')
+                            ->placeholder('Automático')
                             ->columnSpan(1),
                         TextInput::make('dni')->label('DNI/NIF')->unique(ignoreRecord: true)->validationMessages(['unique' => 'Ya existe un socio con ese DNI/NIF. Cambie el DNI/NIF antes de guardar.'])->columnSpan(2),
                         DatePicker::make('birth_date')->label('Fecha de nacimiento')->displayFormat('d/m/Y')->columnSpan(2),
-                        Select::make('gender')->label('Genero')->options(Gender::class)->default(Gender::NoDefinido->value)->native(false)->required()->validationMessages(['required' => 'El género es obligatorio.'])->columnSpan(2)->placeholder('Seleccione'),
-                        Section::make('')
+                        Select::make('gender')->label('Género')->options(Gender::class)->default(Gender::NoDefinido->value)->native(false)->required()->validationMessages(['required' => 'El género es obligatorio.'])->columnSpan(2)->placeholder('Seleccione'),
+                        Section::make('Datos de contacto')
                             ->schema([
                                 TextInput::make('address')->label('Dirección')->columnSpan(6),
                                 TextInput::make('postal_code')->label('C.P.')->columnSpan(2),
@@ -75,42 +78,39 @@ class MemberForm
                                     ->helperText(fn (Get $get): ?string => filled($get('email')) ? null : 'Requiere correo electrónico')
                                     ->columnSpan(4),
                             ])->columns(12)->columnSpanFull()->extraAttributes(['class' => 'mt-4']),
-                        Section::make('Datos Bancarios')
+                        Section::make('Datos bancarios')
                             ->visible(fn (Get $get): bool => static::requiresBankData($get('payment_method_id')))
                             ->schema([
-                                TextInput::make('bank_account_holder')->label('Titular de la cuenta')->maxLength(255)->columnSpan(3),
-                                TextInput::make('bank_iban')->label('IBAN')->maxLength(24)->mask('aa99 9999 9999 9999 9999 9999')->copyable(copyMessage: 'Copiado!', copyMessageDuration: 1500)->columnSpan(3),
-                                TextInput::make('bank_bic')->label('BIC')->maxLength(11)->columnSpan(2),
-                                TextInput::make('sepa_mandate_reference')->label('Referencia mandato')->maxLength(255)->columnSpan(2),
-                                TextInput::make('phone')->label('Teléfono')->tel()->columnSpan(3),
-                                TextInput::make('email')->label('Correo electrónico')->email()->columnSpan(6),
-                            ])->columns(12)->columnSpanFull()->extraAttributes(['class' => 'mt-4']),
-                        Section::make('Datos Bancarios')
-                            ->visible(fn (Get $get): bool => static::requiresBankData($get('payment_method_id')))
-                            ->schema([
-                                TextInput::make('bank_account_holder')->label('Titular de la cuenta')->maxLength(255)->columnSpan(3),
-                                TextInput::make('bank_iban')->label('IBAN')->maxLength(24)->mask('aa99 9999 9999 9999 9999 9999')->copyable(copyMessage: 'Copiado!', copyMessageDuration: 1500)->columnSpan(3),
-                                TextInput::make('bank_bic')->label('BIC')->maxLength(11)->columnSpan(2),
-                                TextInput::make('sepa_mandate_reference')->label('Referencia mandato')->maxLength(255)->columnSpan(2),
-                                Select::make('sepa_mandate_status')->label('Estado mandato')->options(SepaMandateStatus::class)->native(false)->columnSpan(2)->placeholder('Seleccione'),
-                                Select::make('sepa_sequence_type')->label('Secuencia SEPA')->options(SepaSequenceType::class)->native(false)->columnSpan(2)->placeholder('Seleccione'),
-                                DatePicker::make('sepa_mandate_signed_at')->label('Firma mandato')->displayFormat('d/m/Y')->columnSpan(2),
-                            ])->columnSpanFull()->columns(8)->extraAttributes(['class' => 'mt-4']),
+                                TextInput::make('bank_account_holder')->label('Titular de la cuenta')->maxLength(255)->columnSpan(4),
+                                IbanInput::make('bank_iban')->columnSpan(5),
+                                TextInput::make('bank_bic')->label('BIC')->maxLength(11)->columnSpan(3),
+                                TextInput::make('sepa_mandate_reference')->label('Referencia mandato')->maxLength(255)->columnSpan(3),
+                                Select::make('sepa_mandate_status')->label('Estado mandato')->options(SepaMandateStatus::class)->native(false)->columnSpan(3)->placeholder('Seleccione'),
+                                Select::make('sepa_sequence_type')->label('Secuencia SEPA')->options(SepaSequenceType::class)->native(false)->columnSpan(3)->placeholder('Seleccione'),
+                                DatePicker::make('sepa_mandate_signed_at')->label('Firma mandato')->displayFormat('d/m/Y')->columnSpan(3),
+                            ])->columnSpanFull()->columns(12)->extraAttributes(['class' => 'mt-4']),
                     ])->columns(6)->columnSpan(2),
                 Section::make('Asociado')
                     ->schema([
                         FileUpload::make('photo_path')
                             ->label('Foto')
+                            ->visible(fn (?Member $record): bool => $record === null || $record->isSocio())
                             ->image()
-                            ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp', 'image/svg+xml'])
+                            ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])
                             ->maxSize(4096)
-                            ->directory('members/photos')
-                            ->disk('public')
-                            ->visibility('public')
+                            ->directory(MemberPhoto::DIRECTORY)
+                            ->disk(MemberPhoto::DISK)
+                            ->visibility('private')
+                            ->preventFilePathTampering()
+                            ->getUploadedFileUsing(fn (string $file, ?Member $record): ?array => MemberPhoto::uploadPreview($record, $file))
                             ->fetchFileInformation(false)
-                            ->getUploadedFileNameForStorageUsing(fn (TemporaryUploadedFile $file, Get $get): string => static::memberPhotoFileName($file, $get))
+                            ->getUploadedFileNameForStorageUsing(fn (TemporaryUploadedFile $file): string => static::memberPhotoFileName($file))
                             ->columnSpanFull()
-                            ->extraAttributes(['class' => 'mb-4']),
+                            ->extraAttributes(['class' => 'mb-4', 'data-member-photo-upload' => 'true',]),
+                        View::make('filament.components.member-camera')
+                            ->visible(fn (?Member $record): bool => $record === null || $record->isSocio()
+                            )
+                            ->columnSpanFull(),
                         DatePicker::make('joined_at')->label('Fecha de alta')->displayFormat('d/m/Y')->columnSpan(1),
                         DatePicker::make('left_at')
                             ->label('Fecha de baja')
@@ -148,7 +148,7 @@ class MemberForm
                             ->afterStateUpdated(function (Set $set, ?string $state, Get $get, ?Member $record): void {
                                 if ($state === MemberStatus::Baja->value) {
                                     if (! filled($get('left_at'))) {
-                                        $set('left_at', Carbon::now()->toDateString());
+                                        $set('left_at', AssociationClock::today());
                                     }
 
                                     return;
@@ -240,17 +240,11 @@ class MemberForm
         return $value === PaymentMethod::Domiciliacion->value;
     }
 
-    protected static function memberPhotoFileName(TemporaryUploadedFile $file, Get $get): string
+    protected static function memberPhotoFileName(TemporaryUploadedFile $file): string
     {
-        $firstName = Str::slug((string) $get('first_name'));
-        $lastName = Str::slug((string) $get('last_name'));
+        $extension = MemberPhoto::extension($file->getMimeType() ?? '');
+        abort_unless(in_array($extension, ['jpg', 'png', 'webp'], true), 422);
 
-        $baseName = trim("{$firstName}-{$lastName}", '-');
-        $baseName = $baseName !== '' ? $baseName : 'socio';
-        $baseName = Str::substr($baseName, 0, 40);
-
-        $extension = Str::lower($file->getClientOriginalExtension() ?: $file->guessExtension() ?: 'jpg');
-
-        return "{$baseName}-".now()->format('YmdHis').'-'.Str::lower(Str::random(4)).".{$extension}";
+        return 'private-'.str_replace('-', '', (string) Str::uuid()).'.'.$extension;
     }
 }

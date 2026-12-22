@@ -13,6 +13,10 @@ use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\CreateRecord;
 use Illuminate\Validation\ValidationException;
+use App\Models\Association;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
+use App\Services\AssociationClock;
 
 class CreateQuota extends CreateRecord
 {
@@ -42,30 +46,43 @@ class CreateQuota extends CreateRecord
         $member = Member::query()->find($data['member_id'] ?? null);
 
         if ($member) {
-            $paymentMethodId = $member->payment_method_id;
-            $data['payment_method'] = $paymentMethodId instanceof \BackedEnum
-                ? $paymentMethodId->value
-                : (filled($paymentMethodId) ? (string) $paymentMethodId : null);
+            $data['payment_method'] = filled(
+                $data['payment_method'] ?? null
+            )
+                ? (string) $data['payment_method']
+                : null;
             $dates = QuotaPeriodService::forMember($member, $quotaType);
 
-            if (! filled($data['period_start'] ?? null) || ! filled($data['period_end'] ?? null)) {
-                $data['period_start'] = $dates['period_start'];
-                $data['period_end'] = $dates['period_end'];
-            }
+            $data['period_start'] = $dates['period_start'];
+            $data['period_end'] = $dates['period_end'];
+            $data['due_date'] = $dates['due_date'];
 
-            $data['due_date'] = $data['due_date'] ?? $dates['due_date'];
+            $data['amount'] = QuotaPeriodService::defaultAmount($quotaType);
 
-            if (! filled($data['amount'] ?? null) && QuotaPeriodService::defaultAmount($quotaType) !== null) {
-                $data['amount'] = QuotaPeriodService::defaultAmount($quotaType);
+            if ($data['amount'] === null) {
+                throw ValidationException::withMessages([
+                    'quota_type_id' => 'El tipo de cuota no tiene un importe configurado.',
+                ]);
             }
         }
-
+        if (
+            filled($data['payment_method'] ?? null)
+            && ! array_key_exists(
+                $data['payment_method'],
+                Association::paymentMethodOptions()
+            )
+        ) {
+            throw ValidationException::withMessages([
+                'data.payment_method' =>
+                    'El método de pago seleccionado no está habilitado.',
+            ]);
+        }
         $this->ensureUniquePeriod($data);
 
         if ($data['status'] === QuotaStatus::Pagada->value) {
             if (! filled($data['payment_method'] ?? null)) {
                 throw ValidationException::withMessages([
-                    'member_id' => 'El socio no tiene método de pago configurado para registrar la cuota como pagada.',
+                    'data.payment_method' => 'Selecciona un método de pago para registrar el cobro.',
                 ]);
             }
 
@@ -74,10 +91,27 @@ class CreateQuota extends CreateRecord
             $data['status'] = QuotaStatus::Pendiente->value;
             $data['paid_at'] = null;
             $data['receipt_number'] = null;
-            $data['due_date'] = $data['due_date'] ?? now()->toDateString();
+            $data['due_date'] = $data['due_date'] ?? AssociationClock::today();
         }
 
         return $data;
+    }
+
+    protected function handleRecordCreation(array $data): Model
+    {
+        return DB::transaction(function () use ($data): Model {
+
+            $quota = Quota::createAtCurrentTariff($data);
+
+            if (filled($this->paymentMethodOnCreate)) {
+                $quota->markAsPaid(
+                    $this->paymentMethodOnCreate,
+                    $this->paymentNotesOnCreate
+                );
+            }
+
+            return $quota;
+        });
     }
 
     protected function afterCreate(): void
@@ -85,8 +119,6 @@ class CreateQuota extends CreateRecord
         if (! $this->record instanceof Quota || ! filled($this->paymentMethodOnCreate)) {
             return;
         }
-
-        $this->record->markAsPaid($this->paymentMethodOnCreate, $this->paymentNotesOnCreate);
 
         Notification::make()
             ->success()

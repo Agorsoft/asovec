@@ -24,6 +24,9 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use App\Services\TransactionReceiptService;
+use App\Services\TransactionRelationsService;
+use App\Services\TransactionBreakdownService;
 
 class TransactionsTable
 {
@@ -38,6 +41,7 @@ class TransactionsTable
                         CheckboxList::make('optional_columns')
                             ->label('Columnas opcionales')
                             ->options([
+                                'id' => 'Nº trans.',
                                 'payment_method' => 'Método Pago',
                                 'receipt_number' => 'Número Recibo',
                                 'notes' => 'Notas',
@@ -62,6 +66,7 @@ class TransactionsTable
 
                         foreach ($selectedOptionalColumns as $column) {
                             $headers[] = match ($column) {
+                                'id' => 'Nº trans.',
                                 'payment_method' => 'Método Pago',
                                 'receipt_number' => 'Número Recibo',
                                 'notes' => 'Notas',
@@ -97,6 +102,7 @@ class TransactionsTable
 
                                 foreach ($selectedOptionalColumns as $column) {
                                     $row[] = match ($column) {
+                                        'id' => $transaction->id,
                                         'payment_method' => $transaction->payment_method,
                                         'receipt_number' => $transaction->receipt_number,
                                         'notes' => $transaction->notes,
@@ -122,10 +128,33 @@ class TransactionsTable
             ])
             ->modifyQueryUsing(fn (Builder $query): Builder => $query
                 ->root()
-                ->with('childTransactions')
+                ->with([
+                    'childTransactions',
+                    'reference',
+                ])
             )
             ->defaultSort('date', direction: 'desc')
             ->columns([
+                TextColumn::make('id')
+                    ->label('Nº')
+                    ->formatStateUsing(fn ($state): string => '#'.$state)
+                    ->sortable()
+                    ->searchable(query: function (
+                        Builder $query,
+                        string $search
+                    ): Builder {
+                        $number = ltrim(trim($search), '#');
+
+                        if (! ctype_digit($number)) {
+                            return $query->whereRaw('1 = 0');
+                        }
+
+                        return $query->where(
+                            'transactions.id',
+                            $number
+                        );
+                    })
+                    ->toggleable(),
                 TextColumn::make('date')
                     ->label('Fecha')
                     ->date('d/m/Y')
@@ -149,9 +178,9 @@ class TransactionsTable
                     ->wrap(),
                 TextColumn::make('child_breakdown')
                     ->label('Desglose')
-                    ->state(fn (Transaction $record): array => $record->childTransactions
-                        ->map(fn (Transaction $child): string => $child->sourceLabel().' · '.number_format((float) $child->amount, 2, ',', '.').' EUR')
-                        ->all())
+                    ->state(fn (Transaction $record): array =>
+                        TransactionBreakdownService::lines($record)
+                    )
                     ->listWithLineBreaks()
                     ->placeholder('—'),
                 TextColumn::make('payment_method')
@@ -215,6 +244,60 @@ class TransactionsTable
                     EditAction::make()
                         ->label('Editar')
                         ->disabled(fn (Transaction $record): bool => $record->source_type !== TransactionSourceType::Manual),
+
+                    Action::make('printReceiptFull')
+                        ->label('Imprimir justificante A4')
+                        ->icon('heroicon-o-printer')
+                        ->visible(fn (Transaction $record): bool =>
+                            TransactionReceiptService::canPrint($record)
+                        )
+                        ->url(fn (Transaction $record): ?string =>
+                            TransactionReceiptService::url($record, 'full')
+                        )
+                        ->openUrlInNewTab(),
+
+                    Action::make('printReceiptAssociation')
+                        ->label('Original asociación A5')
+                        ->icon('heroicon-o-building-office-2')
+                        ->visible(fn (Transaction $record): bool =>
+                            TransactionReceiptService::canPrint($record)
+                        )
+                        ->url(fn (Transaction $record): ?string =>
+                            TransactionReceiptService::url($record, 'association')
+                        )
+                        ->openUrlInNewTab(),
+
+                    Action::make('printReceiptRecipient')
+                        ->label('Copia interesado A5')
+                        ->icon('heroicon-o-user')
+                        ->visible(fn (Transaction $record): bool =>
+                            TransactionReceiptService::canPrint($record)
+                        )
+                        ->url(fn (Transaction $record): ?string =>
+                            TransactionReceiptService::url($record, 'recipient')
+                        )
+                        ->openUrlInNewTab(),
+                    Action::make('viewRelatedTransaction')
+                        ->label(fn (Transaction $record): string =>
+                            $record->type === TransactionType::Gasto
+                                ? 'Ver ingreso original'
+                                : 'Ver devolución'
+                        )
+                        ->icon('heroicon-o-link')
+                        ->visible(fn (Transaction $record): bool =>
+                            TransactionRelationsService::related($record)->count() === 1
+                        )
+                        ->url(function (Transaction $record): ?string {
+                            $related = TransactionRelationsService::related($record);
+
+                            if ($related->count() !== 1) {
+                                return null;
+                            }
+
+                            return TransactionRelationsService::url(
+                                $related->first()
+                            );
+                        }),
                 ]),
             ])
             ->emptyStateHeading('No hay transacciones registradas.');

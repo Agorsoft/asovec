@@ -76,6 +76,11 @@ class QuotaResource extends Resource
         return User::current()?->hasPermission('quotas.view') ?? false;
     }
 
+    public static function canView(Model $record): bool
+    {
+        return static::canViewAny();
+    }
+
     public static function canCreate(): bool
     {
         return User::current()?->hasPermission('quotas.create') ?? false;

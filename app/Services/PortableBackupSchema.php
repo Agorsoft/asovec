@@ -10,17 +10,27 @@ final class PortableBackupSchema
     // Parents precede children. The one nullable self-reference is filled in a second pass.
     public const TABLES = ['users', 'associations', 'members', 'quota_types', 'events', 'quotas', 'registrations', 'transactions', 'notifications', 'imports', 'exports', 'failed_import_rows', 'label_templates', 'document_templates', 'document_generations', 'email_templates'];
 
-    public const RUNTIME = ['sessions', 'password_reset_tokens', 'cache', 'cache_locks', 'jobs', 'job_batches', 'failed_jobs'];
+    public const RUNTIME = [
+    'sessions',
+    'password_reset_tokens',
+    'cache',
+    'cache_locks',
+    'jobs',
+    'job_batches',
+    'failed_jobs',
+    'event_code_locks',
+];
 
     public const JSON_COLUMNS = ['associations.payment_methods', 'associations.role_permissions', 'failed_import_rows.data', 'document_templates.detected_variables'];
 
     private const EXPECTED_COLUMNS = [
-        'associations' => 'address bank_address bank_branch bank_city bank_country bank_name bank_postal_code bank_province bic city country created_at creditor_identifier email iban id installed_at last_member_number last_receipt_number logo_path mail_encryption mail_from_address mail_from_name mail_host mail_mailer mail_password mail_port mail_username name observations payment_methods payment_period phone postal_code province receipt_number_mask registration_entity registration_number role_permissions tax_id updated_at use_email website',
+        'associations' => 'address bank_address bank_branch bank_city bank_country bank_name bank_postal_code bank_province bic city country created_at creditor_identifier email iban id installed_at last_member_number last_receipt_number logo_path mail_encryption mail_from_address mail_from_name mail_host mail_mailer mail_password mail_port mail_username name observations payment_methods payment_period phone postal_code province receipt_number_mask registration_entity registration_number role_permissions tax_id timezone updated_at use_email website',
         'cache' => 'expiration key value',
         'cache_locks' => 'expiration key owner',
         'document_generations' => 'created_at error_message generated_by id member_id output_path status template_id updated_at',
         'document_templates' => 'created_at description detected_variables file_path id name preview_generated_at preview_hash preview_html type updated_at',
         'email_templates' => 'body_html created_at description id is_active name subject type updated_at',
+        'event_code_locks' => 'id',
         'events' => 'base_price cancellation_reason companion_discount companion_surcharge created_at description end_date event_code event_type id is_active last_registration_sequence max_companion_units max_companions_per_member max_member_units member_discount name non_member_surcharge notes registration_deadline start_date status updated_at',
         'exports' => 'completed_at created_at exporter file_disk file_name id processed_rows successful_rows total_rows updated_at user_id',
         'failed_import_rows' => 'created_at data id import_id updated_at validation_error',
@@ -40,6 +50,94 @@ final class PortableBackupSchema
         'transactions' => 'amount category_id created_at date description id notes parent_transaction_id payment_method receipt_number reference_id reference_type source_type type updated_at',
         'users' => 'created_at email email_verified_at id is_admin name password remember_token two_factor_confirmed_at two_factor_recovery_codes two_factor_secret updated_at user_type',
     ];
+
+    private const EXPECTED_FUNCTIONAL_INDEXES = [
+        'quotas' => [
+            'quotas_active_member_period_unique' => [
+                'member_id',
+                'period_start',
+                'period_end',
+                [
+                    'expression' => "(case when (`status` <> _utf8mb4'Cancelada') then 1 else NULL end)",
+                ],
+            ],
+        ],
+
+        'transactions' => [
+            'transactions_manual_receipt_unique' => [
+                [
+                    'expression' => "(case when ((`parent_transaction_id` is null) and (`source_type` = _utf8mb4'Manual') and (`receipt_number` is not null) and (`receipt_number` <> _utf8mb4'')) then `receipt_number` else NULL end)",
+                ],
+            ],
+
+            'transactions_automatic_root_unique' => [
+                'reference_type',
+                'reference_id',
+                'type',
+                [
+                    'expression' => "(case when ((`parent_transaction_id` is null) and (`source_type` <> _utf8mb4'Manual')) then 1 else NULL end)",
+                ],
+            ],
+
+            'transactions_automatic_child_unique' => [
+                'parent_transaction_id',
+                'source_type',
+                'type',
+                [
+                    'expression' => "(case when ((`parent_transaction_id` is not null) and (`source_type` <> _utf8mb4'Manual')) then 1 else NULL end)",
+                ],
+            ],
+        ],
+    ];
+
+    // Only the four MariaDB columns replacing MySQL's hidden index expressions.
+    private const MARIA_COLUMNS = [
+        'quotas' => ['_uq_active_period' => 'quotas_active_member_period_unique'],
+        'transactions' => [
+            '_uq_manual_receipt' => 'transactions_manual_receipt_unique',
+            '_uq_automatic_root' => 'transactions_automatic_root_unique',
+            '_uq_automatic_child' => 'transactions_automatic_child_unique',
+        ],
+    ];
+
+    // Exact fingerprints of the complete 26-file migration sets reviewed here.
+    private const LEGACY_MIGRATIONS = '055bf0c5613e18239bae3271ae5ef963fba1ea9170fd569b703bc8feda03c46f';
+    private const ADAPTED_MIGRATIONS = 'e8e68e482521c03be5ffd46dd2f6d65cb84196e3748dc42b33ac33d8b9e4ca9f';
+
+    public static function compatibleMigrationsHash(mixed $source, string $destination): bool
+    {
+        return is_string($source) && (hash_equals($destination, $source)
+            || (hash_equals(self::ADAPTED_MIGRATIONS, $destination)
+                && hash_equals(self::LEGACY_MIGRATIONS, $source)));
+    }
+
+    /** Verify type, attributes and expression before excluding a helper from row data. */
+    public static function mariaAccountingColumn(string $table, string $field, array $column): array
+    {
+        $index = self::MARIA_COLUMNS[$table][$field] ?? null;
+        if ($index === null) {
+            throw new BackupSafetyException('Columna auxiliar contable no reconocida.');
+        }
+        $expected = self::EXPECTED_FUNCTIONAL_INDEXES[$table][$index];
+        $component = $expected[count($expected) - 1];
+        $extra = array_map('trim', explode(',', strtolower((string) ($column['extra'] ?? ''))));
+        sort($extra, SORT_STRING);
+        $type = strtolower((string) ($column['data_type'] ?? ''));
+        $columnType = strtolower((string) ($column['column_type'] ?? ''));
+        $receipt = $field === '_uq_manual_receipt';
+        $validType = $receipt
+            ? $type === 'varchar' && $columnType === 'varchar(255)'
+                && (int) ($column['char_length'] ?? 0) === 255
+                && ($column['charset'] ?? null) === 'utf8mb4'
+                && ($column['collation'] ?? null) === 'utf8mb4_unicode_ci'
+            : $type === 'tinyint' && preg_match('/\Atinyint(?:\(\d+\))?\z/', $columnType);
+        if (! $validType || ($column['nullable'] ?? null) !== 'YES'
+            || $extra !== ['invisible', 'virtual generated']
+            || ! PortableAccountingExpression::equivalent((string) ($column['generation_expression'] ?? ''), $component['expression'])) {
+            throw new BackupSafetyException('Columna contable incompatible: '.$table.'.'.$field);
+        }
+        return ['index' => $index, 'position' => count($expected), 'component' => $component];
+    }
 
     public static function identify(string $version, string $comment = ''): string
     {
@@ -84,9 +182,14 @@ final class PortableBackupSchema
 
         $columns = [];
         $jsonAliases = [];
+        $auxiliary = [];
         foreach ($db->select('SELECT TABLE_NAME AS table_name, COLUMN_NAME AS column_name, DATA_TYPE AS data_type, COLUMN_TYPE AS column_type, IS_NULLABLE AS nullable, CHARACTER_MAXIMUM_LENGTH AS char_length, NUMERIC_PRECISION AS num_precision, NUMERIC_SCALE AS num_scale, DATETIME_PRECISION AS date_precision, CHARACTER_SET_NAME AS charset, COLLATION_NAME AS collation, EXTRA AS extra, GENERATION_EXPRESSION AS generation_expression FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ?', [$name]) as $column) {
             $table = (string) $column->table_name;
             $field = (string) $column->column_name;
+            if ($server['engine'] === 'MariaDB' && isset(self::MARIA_COLUMNS[$table][$field])) {
+                $auxiliary[$table][$field] = self::mariaAccountingColumn($table, $field, (array) $column);
+                continue;
+            }
             $json = in_array($table.'.'.$field, self::JSON_COLUMNS, true);
             if ($json && strtolower((string) $column->data_type) === 'longtext' && $server['engine'] === 'MariaDB') {
                 $jsonAliases[$table][] = $field;
@@ -96,6 +199,9 @@ final class PortableBackupSchema
             } catch (BackupSafetyException $e) {
                 throw new BackupSafetyException($table.'.'.$field.' ('.$column->data_type.'): '.$e->getMessage());
             }
+        }
+        if ($server['engine'] === 'MariaDB' && array_sum(array_map('count', $auxiliary)) !== 4) {
+            throw new BackupSafetyException('Faltan columnas contables de MariaDB.');
         }
         foreach ($columns as &$fields) {
             ksort($fields, SORT_STRING);
@@ -136,13 +242,136 @@ final class PortableBackupSchema
             }
         }
 
+
         $indices = [];
-        foreach ($db->select('SELECT TABLE_NAME AS table_name, INDEX_NAME AS index_name, COLUMN_NAME AS column_name, SEQ_IN_INDEX AS position, SUB_PART AS prefix_length, INDEX_TYPE AS index_type FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = ? AND NON_UNIQUE = 0 ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX', [$name]) as $index) {
-            if ($index->prefix_length !== null || ! is_string($index->column_name) || strtoupper($index->index_type) !== 'BTREE') {
-                throw new BackupSafetyException('Índice único no admitido en una copia portable.');
+
+        $expressionColumn = $server['engine'] === 'MySQL'
+            ? 'EXPRESSION'
+            : 'NULL';
+
+        $sql = "SELECT
+            TABLE_NAME AS table_name,
+            INDEX_NAME AS index_name,
+            COLUMN_NAME AS column_name,
+            SEQ_IN_INDEX AS position,
+            SUB_PART AS prefix_length,
+            INDEX_TYPE AS index_type,
+            {$expressionColumn} AS index_expression
+        FROM information_schema.STATISTICS
+        WHERE TABLE_SCHEMA = ?
+            AND NON_UNIQUE = 0
+        ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX";
+
+        foreach ($db->select($sql, [$name]) as $index) {
+            $table = (string) $index->table_name;
+            $indexName = (string) $index->index_name;
+
+            if (
+                $index->prefix_length !== null
+                || strtoupper($index->index_type) !== 'BTREE'
+            ) {
+                throw new BackupSafetyException(
+                    'Índice único no admitido en una copia portable.'
+                );
             }
-            $indices[$index->table_name][$index->index_name][] = $index->column_name;
+
+            if (
+                is_string($index->column_name)
+                && $index->index_expression === null
+                && isset($columns[$table][$index->column_name])
+            ) {
+                $component = $index->column_name;
+
+            } elseif (
+                $server['engine'] === 'MariaDB'
+                && is_string($index->column_name)
+                && $index->index_expression === null
+                && isset($auxiliary[$table][$index->column_name])
+            ) {
+                $helper = $auxiliary[$table][$index->column_name];
+                if ($helper['index'] !== $indexName || $helper['position'] !== (int) $index->position) {
+                    throw new BackupSafetyException('Columna auxiliar en un índice no previsto: '.$table.'.'.$indexName);
+                }
+                $component = $helper['component'];
+
+            } elseif (
+                $server['engine'] === 'MySQL'
+                && $index->column_name === null
+                && is_string($index->index_expression)
+                && isset(
+                    self::EXPECTED_FUNCTIONAL_INDEXES[$table][$indexName]
+                )
+            ) {
+
+                $expectedComponent =
+                    self::EXPECTED_FUNCTIONAL_INDEXES
+                        [$table][$indexName][(int) $index->position - 1]
+                    ?? null;
+
+                $expectedExpression = is_array($expectedComponent)
+                    ? ($expectedComponent['expression'] ?? null)
+                    : null;
+
+                $actualExpression = $index->index_expression;
+
+                if (
+                    ! is_string($expectedExpression)
+                    || (
+                        $actualExpression !== $expectedExpression
+                        && $actualExpression !== str_replace(
+                            "'",
+                            "\\'",
+                            $expectedExpression
+                        )
+                    )
+                ) {
+                    throw new BackupSafetyException(
+                        'Expresión de índice contable incompatible: '.
+                        $table.'.'.$indexName
+                    );
+                }
+
+                // Utilizar una representación canónica ya verificada.
+                $component = [
+                    'expression' => $expectedExpression,
+                ];
+
+            } else {
+                throw new BackupSafetyException(
+                    'Índice único funcional no reconocido: '.
+                    $table.'.'.$indexName
+                );
+            }
+
+            $indices[$table][$indexName][] = $component;
+
+            if (
+                count($indices[$table][$indexName])
+                !== (int) $index->position
+            ) {
+                throw new BackupSafetyException(
+                    'Posición de índice incompatible: '.
+                    $table.'.'.$indexName
+                );
+            }
         }
+
+        foreach (
+            self::EXPECTED_FUNCTIONAL_INDEXES as $table => $expectedIndexes
+        ) {
+            foreach ($expectedIndexes as $indexName => $components) {
+                if (
+                    ($indices[$table][$indexName] ?? null)
+                    !== $components
+                ) {
+                    throw new BackupSafetyException(
+                        'Índice contable ausente o incompatible: '.
+                        $table.'.'.$indexName
+                    );
+                }
+            }
+        }
+
         $unique = [];
         foreach ($expected as $table) {
             $primary = $indices[$table]['PRIMARY'] ?? [];

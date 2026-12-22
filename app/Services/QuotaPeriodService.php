@@ -43,7 +43,7 @@ class QuotaPeriodService
         ?CarbonInterface $referenceDate = null,
     ): array {
         $period ??= $quotaType->period_type;
-        $referenceDate ??= now();
+        $referenceDate ??= $quotaType->period_reference_date?->copy() ?? AssociationClock::now();
 
         $periodStart = self::resolvePeriodStart($member, $period, $referenceDate, $quotaType);
         $periodEnd = (clone $periodStart)->addMonthsNoOverflow($period->months())->subDay();
@@ -70,8 +70,8 @@ class QuotaPeriodService
             return $defaultDueDate;
         }
 
-        $joinedWithinCurrentPeriod = $joinedAt->greaterThanOrEqualTo($periodStart)
-            && $joinedAt->lessThanOrEqualTo($periodEnd);
+        $joinedWithinCurrentPeriod = $joinedAt->toDateString() >= $periodStart->toDateString()
+            && $joinedAt->toDateString() <= $periodEnd->toDateString();
 
         if ($joinedWithinCurrentPeriod) {
             return $joinedAt->copy()->addDays(self::graceDays($quotaType));

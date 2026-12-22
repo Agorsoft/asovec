@@ -112,7 +112,7 @@ test('exportacion ordena socios antes de otros participantes por apellidos y nom
     $rows = array_map(fn ($line) => str_getcsv($line, ';', '"', ''), explode("\n", trim($csv)));
     $data = array_values(array_filter($rows, fn ($row) => in_array($row[0], ['S0', 'S1', 'S2', 'N1', 'A1'], true)));
     expect(array_column($data, 0))->toBe(['S0', 'S1', 'S2', 'N1', 'A1'])
-        ->and(array_column($data, 1))->toBe(['Gil, Luis', 'Vidal, Ana', 'Vidal, Zoe', 'Alonso, Ana', 'Zamora, Eva'])
-        ->and($data[4][3])->toBe('Vidal, Luis')
+        ->and(array_column($data, 1))->toBe(['GIL, LUIS', 'VIDAL, ANA', 'VIDAL, ZOE', 'ALONSO, ANA', 'ZAMORA, EVA'])
+        ->and($data[4][3])->toBe('VIDAL, LUIS')
         ->and($csv)->toContain('TOTALES;;;;;50,00;0,00;0,00;50,00');
 });

@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Associations\Schemas;
 
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentPeriod;
+use App\Filament\Components\IbanInput;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\CheckboxList;
@@ -48,6 +49,19 @@ class AssociationForm
                                         TextInput::make('phone')->label('Teléfono')->tel()->maxLength(255)->columnSpan(2),
                                         TextInput::make('registration_entity')->label('Entidad de registro')->maxLength(255)->columnSpan(5),
                                         TextInput::make('registration_number')->label('Nº registro')->maxLength(255)->columnSpan(1),
+                                        Select::make('timezone')
+                                            ->label('Zona horaria')
+                                            ->options(fn (): array => collect(
+                                                \DateTimeZone::listIdentifiers()
+                                            )->mapWithKeys(
+                                                fn (string $zone): array => [$zone => $zone]
+                                            )->all())
+                                            ->searchable()
+                                            ->native(false)
+                                            ->rule('timezone')
+                                            ->placeholder('Usar configuración de la instalación')
+                                            ->helperText('Zona horaria utilizada para las operaciones de la asociación.')
+                                            ->columnSpanFull(),
                                     ])
                                     ->columnSpan(3)
                                     ->columns(6),
@@ -82,7 +96,7 @@ class AssociationForm
                                         Grid::make(2)
                                             ->schema([
                                                 CheckboxList::make('payment_methods')
-                                                    ->label('Metodos de pago')
+                                                    ->label('Métodos de pago')
                                                     ->options([
                                                         PaymentMethod::Efectivo->value => PaymentMethod::Efectivo->label(),
                                                         PaymentMethod::Transferencia->value => PaymentMethod::Transferencia->label(),
@@ -93,7 +107,7 @@ class AssociationForm
                                                     ->columns(5)
                                                     ->live()
                                                     ->extraAttributes(['class' => 'mb-6'])
-                                                    ->columnSpan(2),
+                                                    ->columnSpanFull(),
                                                 Select::make('payment_period')
                                                     ->label('Periodicidad de pago')
                                                     ->options([
@@ -105,24 +119,24 @@ class AssociationForm
                                                     ->native(false)
                                                     ->columnSpan(1),
                                                 TextInput::make('bank_name')->label('Nombre del banco')->maxLength(255)->columnSpan(1),
-                                                TextInput::make('iban')->label('IBAN de la asociacion')->maxLength(24)->mask('aa99 9999 9999 9999 9999 9999')->copyable(copyMessage: 'Copiado!', copyMessageDuration: 1500)->columnSpan(1),
-                                                TextInput::make('bic')->label('BIC de la asociacion')->maxLength(255)->columnSpan(1),
+                                                IbanInput::make('iban')->label('IBAN de la asociación')->columnSpan(1),
+                                                TextInput::make('bic')->label('BIC de la asociación')->maxLength(255)->columnSpan(1),
                                             ])
                                             ->columnSpanFull()
-                                            ->columns(3),
+                                            ->columns(2),
 
-                                        Section::make('Datos bancarios (solo para Domiciliacion)')
+                                        Section::make('Datos bancarios (solo para domiciliación)')
                                             ->visible(fn (Get $get): bool => static::requiresBankData($get('payment_methods')))
                                             ->schema([
-                                                Grid::make(5)
+                                                Grid::make(10)
                                                     ->schema([
-                                                        TextInput::make('bank_branch')->label('Sucursal')->maxLength(255)->columnSpan(2),
-                                                        TextInput::make('bank_address')->label('Dirección del banco')->maxLength(255)->columnSpan(2),
-                                                        TextInput::make('bank_postal_code')->label('Código postal')->maxLength(255)->columnSpan(1),
-                                                        TextInput::make('bank_city')->label('Localidad')->maxLength(255)->columnSpan(2),
-                                                        TextInput::make('bank_province')->label('Provincia')->maxLength(255)->columnSpan(1),
+                                                        TextInput::make('bank_branch')->label('Sucursal')->maxLength(255)->columnSpan(4),
+                                                        TextInput::make('bank_address')->label('Dirección del banco')->maxLength(255)->columnSpan(4),
+                                                        TextInput::make('bank_postal_code')->label('Código postal')->maxLength(255)->columnSpan(2),
+                                                        TextInput::make('bank_city')->label('Localidad')->maxLength(255)->columnSpan(3),
+                                                        TextInput::make('bank_province')->label('Provincia')->maxLength(255)->columnSpan(2),
                                                         TextInput::make('bank_country')->label('País')->maxLength(255)->columnSpan(1),
-                                                        TextInput::make('creditor_identifier')->label('Identificador acreedor SEPA')->maxLength(255)->columnSpan(2),
+                                                        TextInput::make('creditor_identifier')->label('Identificador acreedor SEPA')->maxLength(255)->columnSpan(4),
                                                     ]),
                                             ])
                                             ->extraAttributes(['class' => 'mt-6']),
@@ -135,25 +149,30 @@ class AssociationForm
                                         Grid::make(3)
                                             ->schema([
                                                 TextInput::make('receipt_number_mask')
-                                                    ->label('Mascara de recibo')
+                                                    ->label('Máscara de recibo')
                                                     ->default('{Y:2}-{N:4}')
                                                     ->required()
                                                     ->maxLength(255)
-                                                    ->regex('/^\{(YYYY|Y:\\d+)\}-\{(NNNN|N:\\d+)\}$/'),
+                                                    ->regex(\App\Models\Association::RECEIPT_NUMBER_MASK_PATTERN)
+                                                    ->helperText('Los cambios solo afectan a los nuevos recibos.'),
                                                 TextInput::make('last_member_number')
-                                                    ->label('Ultimo numero de socio')
-                                                    ->numeric()
+                                                    ->label('Último número de socio')
+                                                    ->integer()
                                                     ->default(0)
                                                     ->minValue(0)
-                                                    ->required(),
+                                                    ->required()
+                                                    ->disabledOn('edit')
+                                                    ->helperText('Contador gestionado automáticamente por ASOVEC.'),
                                                 TextInput::make('last_receipt_number')
-                                                    ->label('Ultimo numero de recibo')
-                                                    ->numeric()
+                                                    ->label('Último número de recibo')
+                                                    ->integer()
                                                     ->default(0)
                                                     ->minValue(0)
-                                                    ->required(),
+                                                    ->required()
+                                                    ->disabledOn('edit')
+                                                    ->helperText('Contador compartido por cuotas y movimientos manuales.'),
                                                 Callout::make('Formato de máscara')
-                                                    ->description('{YYYY}-{NNNN} o {Y:2}-{N:4}. {Y:4} = año (4 dígitos), {N:4} = número secuencial (rellenado con ceros). Ejemplo: 2026-0001')
+                                                    ->description('Formatos admitidos: {YYYY}-{NNNN} o {Y:2}-{N:4}. '.'El año admite de 1 a 4 dígitos y el número secuencial '.'de 1 a 19 posiciones mínimas. '.'Los recibos emitidos anteriormente conservan su numeración.')
                                                     ->info()
                                                     ->extraAttributes(['class' => 'mt-4'])
                                                     ->columnSpanFull(),
@@ -167,12 +186,12 @@ class AssociationForm
                                         Action::make('testMail')
                                             ->label('Probar conexión')
                                             ->icon('heroicon-o-bolt')
-                                            ->action(function (Get $get): void {
+                                            ->action(function (Get $get, ?\App\Models\Association $record): void {
                                                 $mailer = $get('mail_mailer') ?? '';
                                                 $host = $get('mail_host') ?? '';
                                                 $port = $get('mail_port') ?? '';
                                                 $user = $get('mail_username') ?? '';
-                                                $pass = $get('mail_password') ?? '';
+                                                $pass = filled($get('mail_password')) ? $get('mail_password') : ($record?->mail_password ?? '');
                                                 $encryption = $get('mail_encryption') ?? '';
 
                                                 if ($mailer !== 'smtp') {
@@ -190,8 +209,12 @@ class AssociationForm
                                                     $transport = Transport::fromDsn($dsn);
                                                     $transport->start();
                                                     Notification::make()->success()->title('Conexión SMTP OK')->send();
-                                                } catch (\Throwable $e) {
-                                                    Notification::make()->danger()->title('Error al conectar')->body($e->getMessage())->send();
+                                                } catch (\Throwable) {
+                                                    Notification::make()
+                                                        ->danger()
+                                                        ->title('Error al conectar')
+                                                        ->body('Comprueba el servidor, el puerto, el cifrado y las credenciales SMTP.')
+                                                        ->send();
                                                 }
                                             }),
                                     ])
@@ -230,8 +253,16 @@ class AssociationForm
                                             ->disabled(fn (Get $get): bool => ! $get('use_email')),
 
                                         TextInput::make('mail_username')->label('Usuario')->maxLength(255)->columnSpan(2)->disabled(fn (Get $get): bool => ! $get('use_email')),
-                                        TextInput::make('mail_password')->label('Contraseña')->password()->columnSpan(2)->disabled(fn (Get $get): bool => ! $get('use_email')),
-
+                                        TextInput::make('mail_password')
+                                            ->label('Contraseña')
+                                            ->password()
+                                            ->afterStateHydrated(
+                                                fn (TextInput $component) => $component->state(null)
+                                            )
+                                            ->dehydrated(fn ($state): bool => filled($state))
+                                            ->helperText('Déjala vacía para conservar la contraseña guardada.')
+                                            ->columnSpan(2)
+                                            ->disabled(fn (Get $get): bool => ! $get('use_email')),
                                         TextInput::make('mail_from_address')->label('Remitente (dirección)')->email()->maxLength(255)->columnSpan(2)->disabled(fn (Get $get): bool => ! $get('use_email')),
                                         TextInput::make('mail_from_name')->label('Remitente (nombre)')->maxLength(255)->columnSpan(2)->disabled(fn (Get $get): bool => ! $get('use_email')),
                                     ])

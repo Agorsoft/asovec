@@ -2,16 +2,15 @@
 
 namespace App\Filament\Resources\Transactions\Schemas;
 
-use App\Enums\TransactionSourceType;
 use App\Enums\TransactionType;
 use App\Models\Association;
 use Filament\Forms\Components\DatePicker;
-use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
+use App\Services\AssociationClock;
 
 class TransactionForm
 {
@@ -19,8 +18,6 @@ class TransactionForm
     {
         return $schema
             ->components([
-                Hidden::make('source_type')
-                    ->default(TransactionSourceType::Manual->value),
                 Section::make('Detalles de Transacción')
                     ->schema([
                         TextInput::make('description')
@@ -34,13 +31,24 @@ class TransactionForm
                             ->columnSpan(1),
                         DatePicker::make('date')
                             ->label('Fecha')
-                            ->default(now())
+                            ->default(fn (): string => AssociationClock::today())
                             ->required()
                             ->columnSpan(1),
                         TextInput::make('amount')
                             ->label('Importe')
                             ->required()
                             ->numeric()
+                            ->minValue(0.01)
+                            ->maxValue(99999999.99)
+                            ->step('0.01')
+                            ->rules(['decimal:0,2'])
+                            ->validationMessages([
+                                'required' => 'El importe es obligatorio.',
+                                'numeric' => 'El importe debe ser numérico.',
+                                'min' => 'El importe debe ser superior a cero.',
+                                'max' => 'El importe supera el máximo permitido.',
+                                'decimal' => 'El importe admite un máximo de dos decimales.',
+                            ])
                             ->prefix('EUR')
                             ->columnSpan(1),
                     ])
@@ -58,6 +66,14 @@ class TransactionForm
                             ->columnSpan(1),
                         TextInput::make('receipt_number')
                             ->label('Nº recibo')
+                            ->readOnly()
+                            ->dehydrated(false)
+                            ->placeholder('Asignación automática')
+                            ->helperText(fn (string $operation): string =>
+                                $operation === 'create'
+                                    ? 'Se generará automáticamente al guardar la transacción.'
+                                    : 'El número de recibo asignado no se puede modificar.'
+                            )
                             ->columnSpan(1),
                     ])
                     ->columns(2),

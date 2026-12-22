@@ -1,30 +1,26 @@
 <?php
 
-use Illuminate\Foundation\Testing\RefreshDatabase;
+use App\Models\User;
+use Illuminate\Support\Facades\Route;
 use Laravel\Fortify\Features;
 
-uses(RefreshDatabase::class);
+test('public registration screen is disabled', function () {
+    expect(Features::enabled(Features::registration()))->toBeFalse()
+        ->and(Route::has('register'))->toBeFalse();
 
-beforeEach(function () {
-    $this->skipUnlessFortifyHas(Features::registration());
+    $this->get('/register')->assertNotFound();
 });
 
-test('registration screen can be rendered', function () {
-    $response = $this->get(route('register'));
+test('public registration cannot create a user', function () {
+    expect(Route::has('register.store'))->toBeFalse();
 
-    $response->assertOk();
-});
-
-test('new users can register', function () {
-    $response = $this->post(route('register.store'), [
+    $this->post('/register', [
         'name' => 'John Doe',
         'email' => 'test@example.com',
         'password' => 'password',
         'password_confirmation' => 'password',
-    ]);
+    ])->assertNotFound();
 
-    $response->assertSessionHasNoErrors()
-        ->assertRedirect(route('dashboard', absolute: false));
-
-    $this->assertAuthenticated();
+    $this->assertGuest();
+    expect(User::query()->count())->toBe(0);
 });

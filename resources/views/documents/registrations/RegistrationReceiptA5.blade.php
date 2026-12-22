@@ -126,8 +126,8 @@
             ? \Illuminate\Support\Carbon::parse($registration->event->end_date)->format('d/m/Y')
             : '-';
         $eventPaymentDate = $registration->paid_at
-            ? \Illuminate\Support\Carbon::parse($registration->paid_at)->format('d/m/Y')
-            : '-';
+            ? $registration->paid_at->format('d/m/Y')
+            : 'No procede (gratuita)';
 
         $receiptLegend = ($receiptType ?? 'association') === 'member'
             ? 'COPIA PARA EL PARTICIPANTE'

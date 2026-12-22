@@ -10,27 +10,36 @@ use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Symfony\Component\HttpFoundation\Response;
+use App\Services\AssociationClock;
 
 class SyncDailyStatuses
 {
     public function handle(Request $request, Closure $next): Response
     {
-        $cacheKey = 'daily_statuses_synced_'.today()->toDateString();
+        try {
+            $now = AssociationClock::now();
+            $today = $now->toDateString();
 
-        if (! Cache::has($cacheKey)) {
-            try {
-                $this->syncEventStatuses();
-                $this->syncQuotaStatuses();
-                Cache::put($cacheKey, true, now()->endOfDay());
-            } catch (\Throwable) {
-                // Si la base de datos no está disponible, no interrumpir la petición
+            $cacheKey = 'daily_statuses_synced_'
+                . $now->getTimezone()->getName()
+                . '_' . $today;
+
+            if (! Cache::has($cacheKey)) {
+                $this->syncEventStatuses($today);
+                $this->syncQuotaStatuses($today);
+
+                Cache::put($cacheKey, true, $now->endOfDay());
             }
+        } catch (\Throwable) {
+            // Si la base de datos no está disponible,
+            // no interrumpir la petición.
         }
 
         return $next($request);
     }
 
-    protected function syncEventStatuses(): void
+
+    protected function syncEventStatuses(string $today): void
     {
         $today = now()->startOfDay();
 
@@ -49,13 +58,13 @@ class SyncDailyStatuses
             ->update(['status' => EventStatus::Cerrado->value]);
     }
 
-    protected function syncQuotaStatuses(): void
+    protected function syncQuotaStatuses(string $today): void
     {
         // Cuotas Pendiente cuya fecha de vencimiento ya pasó → Vencida
         Quota::query()
             ->where('status', QuotaStatus::Pendiente->value)
             ->whereNotNull('due_date')
-            ->whereDate('due_date', '<', today())
+            ->whereDate('due_date', '<', $today)
             ->update(['status' => QuotaStatus::Vencida->value]);
     }
 }

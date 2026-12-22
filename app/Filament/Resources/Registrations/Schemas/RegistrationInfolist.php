@@ -56,13 +56,42 @@ class RegistrationInfolist
                             ->badge()
                             ->columnSpan(1),
                         TextEntry::make('member.full_name')
-                            ->label('Participante')
+                            ->label(fn (Registration $record): string =>
+                                $record->isVentaEspecial() ? 'Comprador' : 'Participante'
+                            )
+                            ->state(function (Registration $record): ?string {
+                                $member = $record->member;
+
+                                if (! $member) {
+                                    return null;
+                                }
+                                if (
+                                    $record->registration_type === RegistrationType::Socio
+                                    && filled($member->member_number_formatted)
+                                ) {
+                                    return $member->member_number_formatted
+                                        .' · '.$member->full_name;
+                                }
+                                return $member->full_name;
+                            })
                             ->placeholder('—')
                             ->columnSpan(2),
                         TextEntry::make('sponsorMember.full_name')
-                            ->label('Acompañante')
+                            ->label('Socio patrocinador')
+                            ->state(function (Registration $record): ?string {
+                                $sponsor = $record->sponsorMember;
+                                if (! $sponsor) {
+                                    return null;
+                                }
+                                return filled($sponsor->member_number_formatted)
+                                    ? $sponsor->member_number_formatted
+                                        .' · '.$sponsor->full_name
+                                    : $sponsor->full_name;
+                            })
                             ->placeholder('—')
-                            ->visible(fn (Registration $record): bool => $record->registration_type === RegistrationType::Acompanante)
+                            ->visible(fn (Registration $record): bool =>
+                                $record->registration_type === RegistrationType::Acompanante
+                            )
                             ->columnSpanFull(),
                         TextEntry::make('status')
                             ->label('Estado')

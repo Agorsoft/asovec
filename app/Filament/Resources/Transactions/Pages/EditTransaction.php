@@ -8,6 +8,7 @@ use Filament\Actions\DeleteAction;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
 use Illuminate\Support\Facades\URL;
+use App\Enums\TransactionSourceType;
 
 class EditTransaction extends EditRecord
 {
@@ -54,4 +55,25 @@ class EditTransaction extends EditRecord
                 ->visible(fn (): bool => TransactionResource::canDelete($this->getRecord())),
         ];
     }
+
+    protected function mutateFormDataBeforeSave(array $data): array
+    {
+        abort_unless(
+            TransactionResource::canEdit($this->getRecord()),
+            403
+        );
+
+        $data['source_type'] = TransactionSourceType::Manual->value;
+
+        unset(
+            $data['category_id'],
+            $data['parent_transaction_id'],
+            $data['reference_type'],
+            $data['reference_id'],
+            $data['receipt_number']
+        );
+
+        return $data;
+    }
+
 }

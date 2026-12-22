@@ -39,7 +39,7 @@ class EditRegistration extends EditRecord
                 ->label('Confirmar')
                 ->icon('heroicon-o-check-circle')
                 ->color('success')
-                ->visible(fn (): bool => $this->record->status === RegistrationStatus::Pendiente)
+                ->visible(fn (): bool => RegistrationResource::canEdit($this->record) && $this->record->status === RegistrationStatus::Pendiente)
                 ->schema([
                     Select::make('payment_method')
                         ->label('Método de pago')
@@ -52,6 +52,7 @@ class EditRegistration extends EditRecord
                         ->rows(3),
                 ])
                 ->action(function (array $data): void {
+                    abort_unless(RegistrationResource::canEdit($this->record), 403);
                     $paymentMethod = $data['payment_method'] instanceof PaymentMethod
                         ? $data['payment_method']->value
                         : (string) $data['payment_method'];
@@ -79,11 +80,10 @@ class EditRegistration extends EditRecord
                 ->label('Cancelar')
                 ->icon('heroicon-o-x-circle')
                 ->color('danger')
-                ->visible(fn (Registration $record): bool => $record->status !== RegistrationStatus::Cancelada)
+                ->visible(fn (Registration $record): bool => RegistrationResource::canEdit($record) && $record->status !== RegistrationStatus::Cancelada)
                 ->requiresConfirmation()
                 ->action(function (Registration $record): void {
-                    $wasConfirmed = $record->status === RegistrationStatus::Confirmada;
-
+                    abort_unless(RegistrationResource::canEdit($record), 403);
                     $record->update([
                         'status' => RegistrationStatus::Cancelada,
                     ]);
@@ -92,7 +92,7 @@ class EditRegistration extends EditRecord
                         ->success()
                         ->title('Inscripción cancelada');
 
-                    if ($wasConfirmed) {
+                    if ($record->canPrintRefundReceipt()) {
                         $notification->actions([
                             Action::make('printRefund')
                                 ->label('Imprimir nota de devolución')
@@ -137,31 +137,35 @@ class EditRegistration extends EditRecord
 
     protected function mutateFormDataBeforeSave(array $data): array
     {
-        if ((float) $this->record->discount_amount > 0 && ! $this->record->isVentaEspecial()) {
-            return array_diff_key($data, array_flip(['event_id', 'registration_type', 'member_id', 'sponsor_member_id', 'amount', 'surcharge_amount', 'discount_amount']));
+        if (in_array($this->record->status, [
+            RegistrationStatus::Confirmada,
+            RegistrationStatus::Cancelada,
+        ], true)) {
+            return array_intersect_key(
+                $data,
+                array_flip(['status', 'notes'])
+            );
         }
+
+        $editableFields = [
+            'status',
+            'payment_method',
+            'paid_at',
+            'notes',
+        ];
 
         if ($this->record->isVentaEspecial()) {
-            return $data;
+            $editableFields = array_merge($editableFields, [
+                'member_quantity',
+                'companion_quantity',
+                'non_member_quantity',
+            ]);
         }
 
-        $type = $data['registration_type'] ?? null;
-
-        if ($type instanceof RegistrationType) {
-            $type = $type->value;
-        }
-
-        if ($type !== RegistrationType::Acompanante->value) {
-            return $data;
-        }
-
-        $sponsorId = $data['member_id'] ?? null;
-        $companionId = $data['sponsor_member_id'] ?? null;
-
-        $data['member_id'] = $companionId;
-        $data['sponsor_member_id'] = $sponsorId;
-
-        return $data;
+        return array_intersect_key(
+            $data,
+            array_flip($editableFields)
+        );
     }
 
     /**

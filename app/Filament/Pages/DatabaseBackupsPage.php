@@ -5,6 +5,8 @@ namespace App\Filament\Pages;
 use App\Services\BackupSafetyException;
 use App\Services\DatabaseBackup;
 use App\Services\DatabaseRestore;
+use App\Services\FullBackup;
+use App\Services\ProtectedFullBackup;
 use App\Services\WebDatabaseRestore;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
@@ -16,7 +18,7 @@ class DatabaseBackupsPage extends Page
 {
     protected static ?string $navigationLabel = 'Copias de seguridad';
 
-    protected static ?string $title = 'Copias de seguridad de la base de datos';
+    protected static ?string $title = 'Copias de seguridad';
 
     protected static string|UnitEnum|null $navigationGroup = 'Configuración';
 
@@ -91,6 +93,57 @@ class DatabaseBackupsPage extends Page
             Notification::make()->title('Copia eliminada')->success()->send();
         } catch (\Throwable) {
             Notification::make()->title('No se pudo eliminar la copia')->danger()->send();
+        }
+    }
+    public function fullBackups(): ?array
+    {
+        abort_unless(static::canAccess(), 403);
+        try {
+            return app(FullBackup::class)->listing();
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    public function protectedBackups(): ?array
+    {
+        abort_unless(static::canAccess(), 403);
+        try { return app(ProtectedFullBackup::class)->listing(); }
+        catch (\Throwable) { return null; }
+    }
+
+    public function deleteProtectedBackup(string $name): void
+    {
+        abort_unless(static::canAccess(), 403);
+        try {
+            if (! app(ProtectedFullBackup::class)->delete($name)) { throw new \RuntimeException; }
+            Notification::make()->title('Copia protegida eliminada')->success()->send();
+        } catch (\Throwable) { Notification::make()->title('No se pudo eliminar la copia protegida')->danger()->send(); }
+    }
+
+    public function verifyFullBackup(string $name): void
+    {
+        abort_unless(static::canAccess(), 403);
+        try {
+            $data = app(FullBackup::class)->verify($name);
+            Notification::make()->title('ZIP autenticado')->body(count($data['entries']).' entradas verificadas. No se han restaurado datos.')->success()->send();
+        } catch (BackupSafetyException $e) {
+            Notification::make()->title('ZIP no verificable')->body($e->getMessage())->danger()->send();
+        } catch (\Throwable) {
+            Notification::make()->title('No se pudo verificar el ZIP')->danger()->send();
+        }
+    }
+
+    public function deleteFullBackup(string $name): void
+    {
+        abort_unless(static::canAccess(), 403);
+        try {
+            if (! app(FullBackup::class)->delete($name)) {
+                throw new \RuntimeException;
+            }
+            Notification::make()->title('Copia ZIP eliminada')->success()->send();
+        } catch (\Throwable) {
+            Notification::make()->title('No se pudo eliminar la copia ZIP')->danger()->send();
         }
     }
 }

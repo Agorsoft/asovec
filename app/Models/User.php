@@ -40,12 +40,22 @@ class User extends Authenticatable implements FilamentUser
 
     public function canAccessPanel(Panel $panel): bool
     {
+        return $this->isAssociationUser();
+    }
+
+    public function isAssociationUser(): bool
+    {
         return $this->is_admin || $this->user_type !== null;
+    }
+
+    public function isAdministrator(): bool
+    {
+        return $this->is_admin || $this->user_type === UserType::Administrador;
     }
 
     public function hasPermission(string $permission): bool
     {
-        if ($this->is_admin || $this->user_type === UserType::Administrador) {
+        if ($this->isAdministrator()) {
             return true;
         }
 

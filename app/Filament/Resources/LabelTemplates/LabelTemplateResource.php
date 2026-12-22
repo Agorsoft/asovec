@@ -69,6 +69,11 @@ class LabelTemplateResource extends Resource
         return User::current()?->hasPermission('labels.view') ?? false;
     }
 
+    public static function canView(Model $record): bool
+    {
+        return static::canViewAny();
+    }
+
     public static function canCreate(): bool
     {
         return User::current()?->hasPermission('labels.create') ?? false;

@@ -9,13 +9,11 @@ use App\Mail\QuotaPendingNoticeMail;
 use App\Models\Association;
 use App\Models\Member;
 use App\Models\Quota;
+use App\Models\User;
 use App\Services\PdfService;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
-use Filament\Actions\BulkActionGroup;
 use Filament\Actions\CreateAction;
-use Filament\Actions\DeleteAction;
-use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Infolists\Components\TextEntry;
@@ -30,6 +28,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Mail;
+use App\Services\AssociationClock;
 
 class QuotasRelationManager extends RelationManager
 {
@@ -39,6 +38,10 @@ class QuotasRelationManager extends RelationManager
 
     public static function canViewForRecord(Model $ownerRecord, string $pageClass): bool
     {
+        if (! (User::current()?->hasPermission('quotas.view') ?? false)) {
+            return false;
+        }
+
         if ($ownerRecord instanceof Member) {
             return $ownerRecord->isSocio();
         }
@@ -151,7 +154,7 @@ class QuotasRelationManager extends RelationManager
                         ->label('Nota de devolución')
                         ->icon('heroicon-o-document-duplicate')
                         ->color('warning')
-                        ->visible(fn (Quota $record): bool => $record->status === QuotaStatus::Cancelada)
+                        ->visible(fn (Quota $record): bool => $record->canPrintRefundReceipt())
                         ->url(fn (Quota $record): string => route('quotas.receipt.show', [
                             'quota' => $record->id,
                             'type' => 'refund',
@@ -161,7 +164,7 @@ class QuotasRelationManager extends RelationManager
                         ->label('Nota de asociación')
                         ->icon('heroicon-o-building-office-2')
                         ->color('warning')
-                        ->visible(fn (Quota $record): bool => $record->status === QuotaStatus::Cancelada)
+                        ->visible(fn (Quota $record): bool => $record->canPrintReceipt())
                         ->url(fn (Quota $record): string => route('quotas.receipt.show', [
                             'quota' => $record->id,
                             'type' => 'refund_association',
@@ -171,7 +174,7 @@ class QuotasRelationManager extends RelationManager
                         ->label('Nota de socio')
                         ->icon('heroicon-o-user')
                         ->color('warning')
-                        ->visible(fn (Quota $record): bool => $record->status === QuotaStatus::Cancelada)
+                        ->visible(fn (Quota $record): bool => $record->canPrintReceipt())
                         ->url(fn (Quota $record): string => route('quotas.receipt.show', [
                             'quota' => $record->id,
                             'type' => 'refund_member',
@@ -181,7 +184,7 @@ class QuotasRelationManager extends RelationManager
                         ->label('Recibo completo')
                         ->icon('heroicon-o-document-duplicate')
                         ->color('gray')
-                        ->visible(fn (Quota $record): bool => ! in_array($record->status, [QuotaStatus::Cancelada, QuotaStatus::Pendiente], true))
+                        ->visible(fn (Quota $record): bool => $record->canPrintReceipt())
                         ->url(fn (Quota $record): string => route('quotas.receipt.show', [
                             'quota' => $record->id,
                             'type' => 'full',
@@ -211,7 +214,7 @@ class QuotasRelationManager extends RelationManager
                         ->label('Aviso de cuota')
                         ->icon('heroicon-o-bell-alert')
                         ->color('warning')
-                        ->visible(fn (Quota $record): bool => in_array($record->status, [QuotaStatus::Pendiente, QuotaStatus::Vencida], true))
+                        ->visible(fn (Quota $record): bool => $record->canPrintPendingNotice())
                         ->url(fn (Quota $record): string => route('quotas.receipt.show', [
                             'quota' => $record->id,
                             'type' => 'pending_notice',
@@ -266,7 +269,7 @@ class QuotasRelationManager extends RelationManager
                         $memberName = $record->member?->full_name ?? '-';
 
                         if (in_array($record->status, [QuotaStatus::Pendiente, QuotaStatus::Vencida], true)) {
-                            $noticeDate = now()->format('d/m/Y');
+                            $noticeDate = AssociationClock::now()->format('d/m/Y');
                             $pdfBytes = $pdfService->renderView('documents.quotas.QuotaPendingNoticeA5', [
                                 'quota' => $record,
                                 'association' => $association,
@@ -295,12 +298,6 @@ class QuotasRelationManager extends RelationManager
                     }),
                 ViewAction::make(),
                 EditAction::make(),
-                DeleteAction::make(),
-            ])
-            ->toolbarActions([
-                BulkActionGroup::make([
-                    DeleteBulkAction::make(),
-                ]),
             ]);
     }
 }

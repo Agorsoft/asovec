@@ -9,6 +9,7 @@ use App\Services\WebRestoreGate;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
+use App\Services\AssociationClock;
 
 #[Signature('events:update-statuses')]
 #[Description('Actualiza automáticamente el estado de los eventos según sus fechas')]
@@ -30,7 +31,7 @@ class UpdateEventStatuses extends Command
 
     private function updateStatuses(): int
     {
-        $today = now()->startOfDay();
+        $today = AssociationClock::today();
 
         $finalized = Event::query()
             ->whereIn('status', [EventStatus::Abierto->value, EventStatus::Cerrado->value])

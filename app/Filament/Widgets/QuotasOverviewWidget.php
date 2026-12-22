@@ -7,6 +7,7 @@ use App\Filament\Resources\Quotas\QuotaResource;
 use App\Models\Quota;
 use Filament\Widgets\StatsOverviewWidget as BaseWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
+use App\Services\AssociationClock;
 
 class QuotasOverviewWidget extends BaseWidget
 {
@@ -16,13 +17,17 @@ class QuotasOverviewWidget extends BaseWidget
 
     protected function getStats(): array
     {
+        $localNow = AssociationClock::now();
         $pagadas = Quota::query()->where('status', QuotaStatus::Pagada->value);
         $pendientes = Quota::query()->where('status', QuotaStatus::Pendiente->value);
         $vencidas = Quota::query()->where('status', QuotaStatus::Vencida->value);
         $proximasVencer = Quota::query()
             ->where('status', QuotaStatus::Pendiente->value)
             ->whereNotNull('due_date')
-            ->whereBetween('due_date', [today(), today()->addDays(7)]);
+            ->whereBetween('due_date', [
+                $localNow->toDateString(),
+                $localNow->copy()->addDays(7)->toDateString(),
+            ]);
 
         $totalPagadas = (clone $pagadas)->count();
         $sumPagadas = (float) (clone $pagadas)->sum('amount');

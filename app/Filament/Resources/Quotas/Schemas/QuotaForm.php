@@ -9,7 +9,6 @@ use App\Models\QuotaType;
 use App\Services\QuotaPeriodService;
 use App\Services\QuotaTypeResolver;
 use Filament\Forms\Components\DatePicker;
-use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -17,9 +16,19 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
+use App\Models\Quota;
+use App\Models\Association;
 
 class QuotaForm
 {
+    protected static function isClosed(?Quota $record): bool
+    {
+        return $record !== null && in_array($record->status, [
+            QuotaStatus::Pagada,
+            QuotaStatus::Cancelada,
+        ], true);
+    }
+
     public static function statusOptions(?string $operation = null): array
     {
         $statuses = $operation === 'edit'
@@ -52,7 +61,20 @@ class QuotaForm
                             ->searchable(['member_number', 'first_name', 'last_name'])
                             ->preload()
                             ->live()
-                            ->afterStateHydrated(function (mixed $state, Get $get, Set $set): void {
+                            ->afterStateHydrated(function (
+                                mixed $state,
+                                Get $get,
+                                Set $set,
+                                ?Quota $record
+                            ): void {
+                                if (self::isClosed($record)) {
+                                    $set('payment_method', $record->payment_method);
+                                    $set(
+                                        'member_payment_method_badge',
+                                        $record->payment_method ?: 'Sin método registrado'
+                                    );
+                                    return;
+                                }
                                 self::syncQuotaContext(
                                     filled($state) ? (int) $state : null,
                                     self::currentQuotaTypeId($get),
@@ -61,6 +83,7 @@ class QuotaForm
                                 );
                             })
                             ->afterStateUpdated(function (mixed $state, Get $get, Set $set): void {
+                                $set('payment_method', null);
                                 self::syncQuotaContext(
                                     filled($state) ? (int) $state : null,
                                     self::currentQuotaTypeId($get),
@@ -69,6 +92,8 @@ class QuotaForm
                                     true,
                                 );
                             })
+                            ->disabled(fn (?Quota $record): bool => $record !== null)
+                            ->dehydrated()
                             ->required()
                             ->columnSpanFull(),
                         Select::make('quota_type_id')
@@ -78,17 +103,26 @@ class QuotaForm
                             ->searchable()
                             ->preload()
                             ->required()
-                            ->disabled(fn (Get $get): bool => ! filled($get('member_id')))
+                            ->disabled(fn (Get $get, ?Quota $record): bool =>
+                                self::isClosed($record) || ! filled($get('member_id'))
+                            )
                             ->visible(fn (Get $get): bool => filled($get('member_id')))
                             ->helperText(fn (Get $get): ?string => filled($get('member_id')) && ! QuotaTypeResolver::hasAvailableTypes(self::currentQuotaTypeId($get))
                                 ? 'No hay tipos de cuota vigentes para el periodo por defecto.'
                                 : null)
                             ->live()
-                            ->afterStateHydrated(function (mixed $state, Get $get, Set $set): void {
+                            ->afterStateHydrated(function (
+                                mixed $state,
+                                Get $get,
+                                Set $set,
+                                ?Quota $record
+                            ): void {
+                                if (self::isClosed($record)) {
+                                    return;
+                                }
                                 if (! filled($get('member_id'))) {
                                     return;
                                 }
-
                                 self::syncQuotaContext(
                                     (int) $get('member_id'),
                                     filled($state) ? (int) $state : null,
@@ -110,13 +144,51 @@ class QuotaForm
                                 );
                             })
                             ->columnSpanFull(),
+
                         TextInput::make('member_payment_method_badge')
-                            ->label('Método de pago del socio')
+                            ->label('Método habitual del socio')
                             ->default('Selecciona un socio')
                             ->readOnly()
                             ->dehydrated(false)
+                            ->visible(fn (?Quota $record): bool =>
+                                ! self::isClosed($record)
+                            )
                             ->columnSpan(1),
-                        Hidden::make('payment_method'),
+
+                        Select::make('payment_method')
+                            ->label('Método de pago de la cuota')
+                            ->options(fn (): array =>
+                                Association::paymentMethodOptions()
+                            )
+                            ->native(false)
+                            ->disabled(fn (Get $get, ?Quota $record): bool =>
+                                self::isClosed($record)
+                                || ! filled($get('member_id'))
+                            )
+                            ->visible(fn (?Quota $record): bool =>
+                                ! self::isClosed($record)
+                            )
+                            ->required(fn (Get $get): bool =>
+                                $get('status') === QuotaStatus::Pagada->value
+                            )
+                            ->helperText(
+                                'No modifica el método habitual del socio.'
+                            )
+                            ->columnSpan(1),
+
+                        TextInput::make('registered_payment_method')
+                            ->label('Método de pago registrado')
+                            ->afterStateHydrated(
+                                fn (TextInput $component, ?Quota $record) =>
+                                    $component->state($record?->payment_method)
+                            )
+                            ->readOnly()
+                            ->dehydrated(false)
+                            ->visible(fn (?Quota $record): bool =>
+                                self::isClosed($record)
+                            )
+                            ->columnSpanFull(),
+
                         DatePicker::make('due_date')
                             ->label('Fecha de Vencimiento')
                             ->displayFormat('d/m/Y')
@@ -143,14 +215,17 @@ class QuotaForm
                             ->readOnly(),
                         TextInput::make('amount')
                             ->label('Importe')
-                            ->required()
                             ->numeric()
-                            ->prefix('EUR'),
+                            ->readOnly()
+                            ->dehydrated(false)
+                            ->prefix('EUR')
+                            ->helperText('Importe establecido por el tipo de cuota.'),
                         Select::make('status')
                             ->options(fn (string $operation): array => self::statusOptions($operation))
                             ->label('Estado')
                             ->default(QuotaStatus::Pendiente->value)
                             ->live()
+                            ->disabled(fn (?Quota $record): bool => self::isClosed($record))
                             ->required(),
                         DatePicker::make('paid_at')
                             ->label('Fecha de pago')
@@ -212,7 +287,20 @@ class QuotaForm
             $memberPaymentMethodValue = filled($memberPaymentMethod) ? (string) $memberPaymentMethod : null;
         }
 
-        $set('payment_method', $memberPaymentMethodValue);
+        if (! filled($get('payment_method'))) {
+            $options = Association::paymentMethodOptions();
+
+            $set(
+                'payment_method',
+                $memberPaymentMethodValue !== null
+                    && array_key_exists(
+                        $memberPaymentMethodValue,
+                        $options
+                    )
+                    ? $memberPaymentMethodValue
+                    : Association::defaultPaymentMethod()
+            );
+        }
         $set('member_payment_method_badge', filled($memberPaymentMethodValue) ? $memberPaymentMethodValue : 'Sin método configurado');
 
         $resolvedQuotaTypeId = QuotaTypeResolver::defaultQuotaTypeId($quotaTypeId);

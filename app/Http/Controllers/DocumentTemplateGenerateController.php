@@ -5,7 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\DocumentGeneration;
 use App\Models\DocumentTemplate;
 use App\Models\Member;
-use App\Models\Quota;
+use App\Services\Documents\DocumentGenerationContext;
 use App\Services\Documents\DocxTemplateRenderer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -22,19 +22,17 @@ class DocumentTemplateGenerateController extends Controller
         $request->validate([
             'template_id' => ['required', 'integer', 'exists:document_templates,id'],
             'member_id' => ['required', 'integer', 'exists:members,id'],
-            'quota_id' => ['nullable', 'integer', 'exists:quotas,id'],
+            'quota_id' => ['nullable', 'integer', 'min:1'],
         ]);
 
         $template = DocumentTemplate::findOrFail($request->integer('template_id'));
         $member = Member::findOrFail($request->integer('member_id'));
 
-        $context = ['member' => $member];
-
-        if ($request->filled('quota_id')) {
-            $quota = Quota::with('quotaType')->findOrFail($request->integer('quota_id'));
-            $context['quota'] = $quota;
-            $context['quota_type'] = $quota->quotaType;
-        }
+        $context = DocumentGenerationContext::build(
+            $template,
+            $member,
+            $request->filled('quota_id') ? $request->integer('quota_id') : null,
+        );
 
         $generation = DocumentGeneration::create([
             'template_id' => $template->id,
@@ -62,7 +60,7 @@ class DocumentTemplateGenerateController extends Controller
                 'error_message' => $e->getMessage(),
             ]);
 
-            abort(500, $e->getMessage());
+            abort(500, 'No se pudo generar el documento.');
         }
     }
 }

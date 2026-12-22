@@ -9,6 +9,7 @@ use App\Services\PdfService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\View;
+use App\Enums\TransactionType;
 
 class RegistrationReceiptController extends Controller
 {
@@ -26,6 +27,20 @@ class RegistrationReceiptController extends Controller
 
         $isRefund = str_starts_with($receiptType, 'refund');
 
+        abort_unless(
+            $isRefund
+                ? $registration->canPrintRefundReceipt()
+                : $registration->canPrintReceipt(),
+            404,
+            'No existe un justificante disponible para esta inscripción.'
+        );
+        $refundDate = $isRefund
+            ? $registration->transactions()
+                ->where('type', TransactionType::Gasto->value)
+                ->whereNull('parent_transaction_id')
+                ->sole()
+                ->date->format('d/m/Y')
+            : null;
         if ($isRefund) {
             $refundA4View = 'documents.registrations.RegistrationRefundReceiptA4';
             $refundA5View = 'documents.registrations.RegistrationRefundReceiptA5';
@@ -58,6 +73,7 @@ class RegistrationReceiptController extends Controller
             'registration' => $registration,
             'association' => $association,
             'receiptType' => $receiptLegendType,
+            'refundDate' => $refundDate,
             'pdf_meta' => [
                 'creator' => 'AsoVec',
                 'author' => 'AsoVec',

@@ -91,6 +91,11 @@ class TransactionResource extends Resource
     public static function canDelete(Model $record): bool
     {
         return (User::current()?->is_admin ?? false)
-            && $record->source_type === TransactionSourceType::Manual;
+            && ! $record->hasProtectedHistory();
+    }
+
+    public static function canDeleteAny(): bool
+    {
+        return false;
     }
 }

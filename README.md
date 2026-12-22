@@ -1,99 +1,98 @@
 # MiAsovec — Gestión de Asociaciones
 
-Aplicación web para la gestión integral de asociaciones: socios, cuotas, eventos, transacciones y documentación.
+**Versión: 1.6.2**
 
-Construida con **Laravel 13**, **Filament 5**, **Livewire 4** y **Flux UI 2**.
-
----
+AsoVec es una aplicación web para la gestión integral de asociaciones: socios y no socios, cuotas, eventos e inscripciones, ventas directas, contabilidad y documentación.
 
 ## Características principales
 
-- **Socios** — Ficha completa, estados, historial y número de socio.
-- **Cuotas** — Tipos de cuota configurables, generación por periodos y recibos PDF.
-- **Eventos e inscripciones** — Gestión de eventos con control de aforo, inscripciones y recibos PDF.
-- **Transacciones** — Registro de cobros y pagos con referencia a cuota o inscripción.
-- **Mandatos SEPA** — Gestión de mandatos de domiciliación bancaria con PDF descargable.
-- **Plantillas de documentos** — Carga de plantillas `.docx` con variables sustituibles y exportación PDF.
-- **Impresión de etiquetas** — Generación de etiquetas postales configurables (TCPDF).
-- **Importación de socios** — Importación masiva desde CSV/Excel con Filament Imports.
-- **Autenticación** — Laravel Fortify con soporte para autenticación de dos factores (2FA).
-- **Instalador** — Asistente de primera instalación integrado en la propia web.
-
----
+- **Socios y no socios:** fichas, estados, numeración, importación masiva y conversión de no socio a socio. Fotografías almacenadas de forma privada.
+- **Cuotas:** tipos y periodos, cobros, cancelaciones, avisos y recibos PDF, con protección del historial económico.
+- **Eventos, inscripciones y venta directa:** tarifas, bonificaciones, recargos, aforo, cobros, devoluciones y justificantes.
+- **Contabilidad:** movimientos manuales y automáticos, relaciones entre partidas, filtros y justificantes PDF A4/A5.
+- **Datos bancarios y SEPA:** validación de IBAN, mandatos y documentos descargables.
+- **Documentación:** plantillas DOCX, generación PDF, consentimientos y etiquetas postales.
+- **Administración:** usuarios, permisos por rol, autenticación de dos factores y configuración horaria de la asociación.
+- **Mantenimiento:** copias SQL nativas y portables, copias completas ZIP y cifradas, verificaciones y actualizador integrado.
 
 ## Requisitos
 
-| Requisito | Versión mínima |
+| Componente | Requisito |
 |---|---|
-| PHP | 8.3 |
-| MySQL | 8.0 |
-| Node.js | 18 |
-| Composer | 2 |
+| PHP | 8.4 o 8.5, tanto CLI como web |
+| Dependencias PHP | Composer 2 y extensiones exigidas por `composer.lock`, además de `pdo_mysql` |
+| Base de datos | MySQL o MariaDB; para una instalación nueva, base vacía e independiente |
+| Sistema | Linux o macOS |
+| Servidor web | Raíz documental `public/`; HTTPS en producción |
+| Node.js y npm | Solo para recompilar los recursos frontend; usar una versión compatible con `package-lock.json` (Node 22 actualizado es una opción) |
 
----
+La validación de Composer comprueba las extensiones declaradas en las dependencias; no sustituye las comprobaciones de las funciones opcionales de AsoVec (por ejemplo, las copias cifradas). Revisar también el diagnóstico del entorno de la aplicación.
 
-## Instalación
+## Instalación nueva
+
+Descargar o clonar el repositorio completo en un directorio nuevo, crear una base de datos vacía y ejecutar desde la raíz:
 
 ```bash
-# 1. Clonar el repositorio
-git clone https://github.com/Agorsoft/asovec.git
-cd asovec
-
-# 2. Instalar dependencias PHP
-composer install --no-dev --optimize-autoloader
-
-# 3. Instalar dependencias JS y compilar assets
-npm install && npm run build
-
-# 4. Copiar y configurar el entorno
-cp .env.example .env
-php artisan key:generate
-
-# 5. Configurar la base de datos en .env y migrar
-php artisan migrate --seed
-
-# 6. Enlazar el almacenamiento público
-php artisan storage:link
+php install.php
 ```
 
-A continuación, accede a la URL de la aplicación en tu navegador. El **asistente de instalación** se mostrará automáticamente para configurar los datos de la asociación y crear el usuario administrador.
+El instalador prepara `.env` con una clave propia y permisos restrictivos, instala las dependencias bloqueadas y verifica los recursos frontend. Cuando muestre `PREPARACIÓN COMPLETADA`, abrir el dominio mediante el servidor web y completar el asistente de instalación y la configuración de la asociación.
 
----
+No se deben ejecutar migraciones ni cargar seeders manualmente antes del asistente. Tampoco es necesario trasladar fotografías antiguas en una instalación nueva. Por defecto, la zona horaria de la instalación es `Europe/Madrid`, mientras Laravel trabaja internamente en UTC.
 
-## Desarrollo local
+Consultar [INSTALL.md](INSTALL.md) para el procedimiento completo y las precauciones del instalador.
+
+## Actualización de una instalación existente
+
+Usar el actualizador integrado de AsoVec y el paquete de actualización oficial, no el instalador de primera instalación ni el ZIP del código fuente de GitHub como sustituto del paquete preparado para actualizar.
+
+Antes de aplicar la actualización, conservar un respaldo verificado de la base de datos, archivos de la instalación y fotografías. La versión 1.6.2 incorpora migraciones de integridad, zona horaria configurable y traslado controlado de fotografías públicas antiguas. Los pasos adicionales para una instalación anterior se indican en [INSTALL.md](INSTALL.md#actualizar-una-instalación-existente-a-162).
+
+El historial de la versión se encuentra en [CHANGELOG.md](CHANGELOG.md).
+
+## Desarrollo y pruebas
+
+En una copia dedicada al desarrollo, con su configuración y base de datos propias:
 
 ```bash
-composer install
-npm install
-cp .env.example .env
-php artisan key:generate
-# Configura DB_* en .env, luego:
-php artisan migrate --seed
-composer run dev   # Inicia servidor Vite + PHP + queue
+composer install --no-interaction --prefer-dist
 ```
 
----
+Para preparar una base de datos nueva, seguir el flujo del instalador descrito en `INSTALL.md`. Si se modifica el frontend, instalar las dependencias de Node y recompilar con:
 
-## Comandos artisan relevantes
+```bash
+npm ci
+npm run build
+```
 
-| Comando | Descripción |
+Las pruebas automatizadas utilizan SQLite en memoria. Tras asegurarse de estar en un entorno de desarrollo y sin configuración de producción cacheada:
+
+```bash
+php artisan config:clear
+env APP_ENV=testing DB_CONNECTION=sqlite DB_DATABASE=:memory: DB_URL= DATABASE_URL= php artisan test --compact
+```
+
+Las pruebas independientes de concurrencia y compatibilidad de motores requieren sus propios destinos de prueba; no deben ejecutarse sobre una base de datos de una asociación real.
+
+## Comandos útiles
+
+| Comando | Finalidad |
 |---|---|
-| `php artisan events:update-statuses` | Actualiza el estado de los eventos según su fecha |
-| `php artisan migrate --seed` | Migra y carga los datos iniciales (plantillas de etiquetas) |
+| `php artisan migrate:status` | Consultar las migraciones |
+| `php artisan events:update-statuses` | Actualizar estados de eventos |
+| `php artisan asovec:backup` | Generar una copia privada SQL |
+| `php artisan asovec:restore NOMBRE.sql --check` | Verificar una copia SQL autenticada, sin ejecutar el SQL |
+| `php artisan asovec:backup-full --help` | Consultar las opciones de copia completa ZIP |
+| `php artisan asovec:backup-full-protect --help` | Consultar las opciones de cifrado de una copia completa |
+| `php artisan asovec:backup-full-import --help` | Consultar las opciones de importación de una copia completa |
+| `php artisan asovec:photos-private` | Diagnosticar fotografías antiguas pendientes de traslado; sin cambios |
+| `php artisan app:update --help` | Consultar las opciones del actualizador |
 
----
+La restauración, la importación y el traslado de fotografías que modifican datos requieren las precauciones de mantenimiento y respaldo descritas en la aplicación y en la guía de instalación. Para las tareas programadas, configurar el planificador de Laravel de forma apropiada a cada servidor.
 
 ## Stack técnico
 
-- **Backend**: Laravel 13, PHP 8.3
-- **Panel de administración**: Filament 5
-- **Frontend reactivo**: Livewire 4, Flux UI 2, Alpine.js, Tailwind CSS 4
-- **Autenticación**: Laravel Fortify (con 2FA)
-- **PDF**: dompdf 3, TCPDF / tc-lib-pdf
-- **Documentos DOCX**: PhpWord (TemplateProcessor)
-- **Tests**: Pest 4
-
----
+Laravel 13 (13.48.0 en el conjunto de dependencias de esta versión), Filament 5, Livewire 4, Flux UI 2, Alpine.js, Tailwind CSS 4, Laravel Fortify, dompdf, TCPDF / tc-lib-pdf, PhpWord y Pest 4.
 
 ## Licencia
 

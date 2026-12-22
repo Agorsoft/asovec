@@ -5,6 +5,7 @@ namespace App\Filament\Pages;
 use App\Enums\LabelField;
 use App\Models\LabelTemplate;
 use App\Models\Member;
+use App\Models\User;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\CheckboxList;
@@ -37,8 +38,15 @@ class PrintLabelsPage extends Page implements HasForms
 
     public ?array $data = [];
 
+    public static function canAccess(): bool
+    {
+        return User::current()?->isAssociationUser() ?? false;
+    }
+
     public function mount(): void
     {
+        abort_unless(static::canAccess(), 403);
+
         $this->form->fill([
             'fields' => LabelField::defaultSelection(),
             'start_position' => 1,
@@ -145,6 +153,8 @@ class PrintLabelsPage extends Page implements HasForms
 
     private function buildPdfUrl(bool $preview): ?string
     {
+        abort_unless(static::canAccess(), 403);
+
         $state = $this->form->getState();
 
         if (empty($state['label_template_id'])) {

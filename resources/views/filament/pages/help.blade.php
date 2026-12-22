@@ -131,6 +131,44 @@
                 Puede adjuntar una fotografía a la ficha de cada socio. La imagen se almacena de forma privada
                 en el servidor y solo es visible dentro de la aplicación.
             </p>
+            <h4 class="font-semibold mt-3">Captura desde cámara</h4>
+
+            <p class="mt-2">
+                Además de seleccionar un archivo de imagen, puede
+                obtener una fotografía directamente desde la cámara
+                de su dispositivo.
+            </p>
+
+            <ol class="list-decimal ml-6 mt-2 space-y-1">
+                <li>Pulse el botón «Capturar foto».</li>
+                <li>Autorice el acceso a la cámara si el navegador
+                    lo solicita.</li>
+                <li>Pulse «Capturar» para obtener la fotografía.</li>
+                <li>Pulse «Aceptar» para incorporarla, «Repetir»
+                    para realizar otra captura o «Cancelar»
+                    para salir.</li>
+                <li>Guarde la ficha del socio para conservar
+                    los cambios.</li>
+            </ol>
+
+            <p class="mt-2">
+                Si el socio ya dispone de una fotografía, deberá
+                retirarla primero pulsando sobre la X de la imagen
+                existente.
+            </p>
+
+            <p class="mt-2">
+                Las fotografías capturadas desde la cámara se
+                almacenan de forma privada, con las mismas
+                medidas de seguridad que las imágenes adjuntadas
+                desde un archivo.
+            </p>
+
+            <p class="mt-2">
+                El acceso a la cámara requiere una conexión HTTPS
+                o un entorno local compatible y la autorización
+                del navegador.
+            </p>
         </section>
 
         {{-- 4. CUOTAS --}}

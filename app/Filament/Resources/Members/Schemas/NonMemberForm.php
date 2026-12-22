@@ -23,8 +23,8 @@ class NonMemberForm
                 Section::make('Datos personales')
                     ->schema([
                         Hidden::make('member_type')->default(MemberType::NoSocio->value),
-                        TextInput::make('first_name')->label('Nombre')->required()->validationMessages(['required' => 'El nombre es obligatorio.'])->columnSpan(2),
-                        TextInput::make('last_name')->label('Apellidos')->required()->validationMessages(['required' => 'Los apellidos son obligatorios.'])->columnSpan(4),
+                        TextInput::make('first_name')->extraInputAttributes(['style' => 'text-transform: uppercase'])->label('Nombre')->required()->validationMessages(['required' => 'El nombre es obligatorio.'])->columnSpan(2),
+                        TextInput::make('last_name')->extraInputAttributes(['style' => 'text-transform: uppercase'])->label('Apellidos')->required()->validationMessages(['required' => 'Los apellidos son obligatorios.'])->columnSpan(4),
                         TextInput::make('dni')->label('DNI/NIF')->unique(ignoreRecord: true)->validationMessages(['unique' => 'El DNI/NIF ya está en uso.'])->columnSpan(2),
                         DatePicker::make('birth_date')->label('Fecha de nacimiento')->displayFormat('d/m/Y')->columnSpan(2),
                         Select::make('gender')
@@ -35,7 +35,7 @@ class NonMemberForm
                             ->required()
                             ->columnSpan(2)
                             ->placeholder('Seleccione'),
-                        Section::make('')
+                        Section::make('Datos de contacto')
                             ->schema([
                                 TextInput::make('address')->label('Dirección')->columnSpan(6),
                                 TextInput::make('postal_code')->label('C.P.')->columnSpan(2),
@@ -62,7 +62,7 @@ class NonMemberForm
                                     ->helperText(fn (Get $get): ?string => filled($get('email')) ? null : 'Requiere correo electrónico')
                                     ->columnSpan(4),
                             ])->columns(12)->columnSpanFull()->extraAttributes(['class' => 'mt-4']),
-                        Textarea::make('notes')->label('Notas')->columnSpanFull()->extraAttributes(['class' => 'mt-4']),
+                        Textarea::make('notes')->label('Notas')->columnSpanFull(),
                     ])->columns(6)->columnSpanFull(),
             ]);
     }

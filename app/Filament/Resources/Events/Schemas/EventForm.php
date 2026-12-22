@@ -40,6 +40,7 @@ class EventForm
                             ->required()
                             ->columnSpan(1),
                         TextInput::make('name')
+                            ->extraInputAttributes(['style' => 'text-transform: uppercase'])
                             ->label('Nombre')
                             ->required()
                             ->maxLength(255)
@@ -55,7 +56,18 @@ class EventForm
                     ->schema([
                         Select::make('status')
                             ->label('Estado')
-                            ->options(EventStatus::class)
+                            ->options(function (?Event $record): array {
+                                $options = [
+                                    EventStatus::Abierto->value => 'Abierto',
+                                    EventStatus::Cerrado->value => 'Cerrado',
+                                    EventStatus::Finalizado->value => 'Finalizado',
+                                ];
+                                if ($record?->status === EventStatus::Cancelado) {
+                                    $options[EventStatus::Cancelado->value] = 'Cancelado';
+                                }
+                                return $options;
+                            })
+                            ->helperText('Para cancelar el evento, utiliza la acción de su ficha.')
                             ->default(EventStatus::Abierto)
                             ->live()
                             ->required()
@@ -119,6 +131,9 @@ class EventForm
                             ->required()
                             ->default(0)
                             ->prefix('EUR')
+                            ->step('0.01')
+                            ->rules(['decimal:0,2'])
+                            ->maxValue(99999999.99)
                             ->columnSpan(fn (Get $get): int => self::isSale($get) ? 4 : 2),
                         TextInput::make('member_discount')
                             ->label('Bonif. Socio')
@@ -129,6 +144,8 @@ class EventForm
                             ->required()
                             ->default(0)
                             ->prefix('EUR')
+                            ->step('0.01')
+                            ->rules(['decimal:0,2'])
                             ->columnSpan(fn (Get $get): int => self::isSale($get) ? 3 : 2),
                         TextInput::make('companion_discount')
                             ->label('Bonif. Acomp.')
@@ -139,6 +156,8 @@ class EventForm
                             ->required()
                             ->default(0)
                             ->prefix('EUR')
+                            ->step('0.01')
+                            ->rules(['decimal:0,2'])
                             ->columnSpan(fn (Get $get): int => self::isSale($get) ? 3 : 2),
                         TextInput::make('companion_surcharge')
                             ->label('Rec. Acomp.')
@@ -149,6 +168,9 @@ class EventForm
                             ->default(0)
                             ->readOnly(fn (Get $get): bool => (int) ($get(self::isSale($get) ? 'max_companion_units' : 'max_companions_per_member') ?? 0) === 0)
                             ->prefix('EUR')
+                            ->step('0.01')
+                            ->rules(['decimal:0,2'])
+                            ->maxValue(99999999.99)
                             ->columnSpan(fn (Get $get): int => self::isSale($get) ? 3 : 2),
                         TextInput::make('non_member_surcharge')
                             ->label('Rec. No Socio')
@@ -158,6 +180,9 @@ class EventForm
                             ->required()
                             ->default(0)
                             ->prefix('EUR')
+                            ->step('0.01')
+                            ->rules(['decimal:0,2'])
+                            ->maxValue(99999999.99)
                             ->columnSpan(fn (Get $get): int => self::isSale($get) ? 3 : 2),
                         TextEntry::make('tariff_preview')
                             ->label('Precios resultantes por tarifa')

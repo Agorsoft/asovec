@@ -6,11 +6,14 @@ use App\Models\DocumentGeneration;
 use App\Models\DocumentTemplate;
 use App\Models\Member;
 use App\Models\Quota;
+use App\Models\User;
+use App\Services\Documents\DocumentGenerationContext;
 use App\Services\Documents\DocxTemplateRenderer;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
@@ -31,12 +34,14 @@ class GenerateDocumentAction extends Action
             ->label('Generar')
             ->icon('heroicon-o-document-arrow-down')
             ->color('primary')
+            ->visible(fn (DocumentTemplate $record): bool => (User::current()?->isAssociationUser() ?? false) && (! $record->requiresQuota() || (User::current()?->hasPermission('quotas.view') ?? false)))
             ->schema(fn (DocumentTemplate $record): array => [
                 Select::make('member_id')
                     ->label('Socio')
                     ->required()
                     ->searchable()
                     ->live()
+                    ->afterStateUpdated(fn (Set $set) => $set('quota_id', null))
                     ->options(
                         fn () => Member::orderBy('last_name')
                             ->orderBy('first_name')
@@ -48,10 +53,10 @@ class GenerateDocumentAction extends Action
 
                 Select::make('quota_id')
                     ->label('Cuota')
-                    ->required()
+                    ->required($record->requiresQuota())
                     ->searchable()
-                    ->visible(self::templateHasQuotaVariables($record))
-                    ->options(fn (Get $get): array => $get('member_id')
+                    ->visible($record->requiresQuota() && (User::current()?->hasPermission('quotas.view') ?? false))
+                    ->options(fn (Get $get): array => (User::current()?->hasPermission('quotas.view') ?? false) && $get('member_id')
                         ? Quota::with('quotaType')
                             ->where('member_id', $get('member_id'))
                             ->orderByDesc('period_start')
@@ -72,13 +77,11 @@ class GenerateDocumentAction extends Action
             ->action(function (DocumentTemplate $record, array $data): ?StreamedResponse {
                 $member = Member::findOrFail($data['member_id']);
 
-                $context = ['member' => $member];
-
-                if (isset($data['quota_id'])) {
-                    $quota = Quota::with('quotaType')->findOrFail($data['quota_id']);
-                    $context['quota'] = $quota;
-                    $context['quota_type'] = $quota->quotaType;
-                }
+                $context = DocumentGenerationContext::build(
+                    $record,
+                    $member,
+                    filled($data['quota_id'] ?? null) ? (int) $data['quota_id'] : null,
+                );
 
                 $renderer = app(DocxTemplateRenderer::class);
 
@@ -113,7 +116,7 @@ class GenerateDocumentAction extends Action
 
                     Notification::make()
                         ->title('Error al generar el documento')
-                        ->body($e->getMessage())
+                        ->body('No se pudo generar el documento.')
                         ->danger()
                         ->send();
 
@@ -122,16 +125,5 @@ class GenerateDocumentAction extends Action
                     return null;
                 }
             });
-    }
-
-    private static function templateHasQuotaVariables(DocumentTemplate $record): bool
-    {
-        foreach ($record->detected_variables ?? [] as $var) {
-            if (str_starts_with($var, 'quota.') || str_starts_with($var, 'quota_type.')) {
-                return true;
-            }
-        }
-
-        return false;
     }
 }

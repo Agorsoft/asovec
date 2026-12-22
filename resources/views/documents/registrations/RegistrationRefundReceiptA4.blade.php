@@ -125,9 +125,6 @@
 		$eventEndDate = $registration->event?->end_date
 			? \Illuminate\Support\Carbon::parse($registration->event->end_date)->format('d/m/Y')
 			: '-';
-		$refundDate = $registration->updated_at
-			? \Illuminate\Support\Carbon::parse($registration->updated_at)->format('d/m/Y')
-			: '-';
 
 		if ($association->logo_path && file_exists(storage_path('app/public/' . ltrim($association->logo_path, '/')))) {
 			$logoPath = storage_path('app/public/' . ltrim($association->logo_path, '/'));

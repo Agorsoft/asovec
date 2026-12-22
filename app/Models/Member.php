@@ -12,6 +12,9 @@ use App\Enums\SepaSequenceType;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+use App\Services\AssociationClock;
 
 class Member extends Model
 {
@@ -19,17 +22,69 @@ class Member extends Model
 
     protected $table = 'members';
 
+    public function save(array $options = [])
+    {
+        if (! $this->exists || ! $this->isDirty('status')) {
+            return parent::save($options);
+        }
+
+        return DB::transaction(function () use ($options) {
+            $current = static::query()
+                ->lockForUpdate()
+                ->findOrFail($this->getKey());
+
+            if ($current->status !== $this->getOriginal('status')) {
+                throw ValidationException::withMessages([
+                    'status' => 'El estado del socio ha cambiado. Recarga la página antes de continuar.',
+                ]);
+            }
+
+            return parent::save($options);
+        });
+    }
+
     protected static function booted(): void
     {
+        static::deleting(function (self $member): void {
+            if ($member->hasProtectedHistory()) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'member' => 'No se puede eliminar una persona con historial de cuotas o inscripciones.',
+                ]);
+            }
+        });
+
         static::updated(function (self $member): void {
             if (
                 $member->wasChanged('status')
                 && $member->status === MemberStatus::Baja
                 && $member->getRawOriginal('status') === MemberStatus::Pendiente->value
             ) {
-                $member->quotas()
+                $pendingQuotas = $member->quotas()
                     ->where('status', QuotaStatus::Pendiente->value)
-                    ->update(['status' => QuotaStatus::Cancelada->value]);
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get();
+
+                foreach ($pendingQuotas as $quota) {
+                    $hasTransactions = $quota->transactions()
+                        ->lockForUpdate()
+                        ->first(['id']) !== null;
+
+                    if ($hasTransactions) {
+                        throw ValidationException::withMessages([
+                            'status' => 'No se puede dar de baja al socio porque tiene cuotas pendientes con movimientos económicos asociados.',
+                        ]);
+                    }
+                }
+
+                if ($pendingQuotas->isNotEmpty()) {
+                    $member->quotas()
+                        ->whereIn('id', $pendingQuotas->modelKeys())
+                        ->where('status', QuotaStatus::Pendiente->value)
+                        ->update([
+                            'status' => QuotaStatus::Cancelada->value,
+                        ]);
+                }
             }
         });
     }
@@ -88,6 +143,16 @@ class Member extends Model
         'email_opt_in' => 'boolean',
     ];
 
+    public function setFirstNameAttribute(?string $value): void
+    {
+        $this->attributes['first_name'] = $value === null ? null : mb_strtoupper($value, 'UTF-8');
+    }
+
+    public function setLastNameAttribute(?string $value): void
+    {
+        $this->attributes['last_name'] = $value === null ? null : mb_strtoupper($value, 'UTF-8');
+    }
+
     public function isNoSocio(): bool
     {
         if ($this->member_type instanceof MemberType) {
@@ -104,7 +169,7 @@ class Member extends Model
 
     public function hasCurrentPaidQuota(?CarbonInterface $at = null): bool
     {
-        $at ??= now();
+        $at ??= AssociationClock::now();
 
         return $this->quotas()
             ->where('status', QuotaStatus::Pagada)
@@ -148,5 +213,52 @@ class Member extends Model
     public function getMemberNumberFormattedAttribute(): string
     {
         return (string) ($this->member_number ?? '');
+    }
+
+    public function applyOverdueBaja(string $today): bool
+    {
+        return DB::transaction(function () use ($today): bool {
+            $current = static::query()
+                ->lockForUpdate()
+                ->find($this->getKey());
+
+            if (
+                ! $current
+                || ! $current->isSocio()
+                || $current->status !== MemberStatus::Pendiente
+            ) {
+                return false;
+            }
+
+            $overdueQuota = $current->quotas()
+                ->whereNotIn('status', [
+                    QuotaStatus::Pagada->value,
+                    QuotaStatus::Cancelada->value,
+                ])
+                ->whereDate('due_date', '<', $today)
+                ->lockForUpdate()
+                ->first(['id']);
+
+            if (! $overdueQuota) {
+                return false;
+            }
+
+            return $current->update([
+                'status' => MemberStatus::Baja,
+            ]);
+        });
+    }
+
+    public function hasProtectedHistory(): bool
+    {
+        return Quota::query()
+            ->where('member_id', $this->getKey())
+            ->exists()
+            || Registration::query()
+                ->where('member_id', $this->getKey())
+                ->exists()
+            || Registration::query()
+                ->where('sponsor_member_id', $this->getKey())
+                ->exists();
     }
 }

@@ -11,8 +11,21 @@ class EditAssociation extends EditRecord
 
     protected function getHeaderActions(): array
     {
-        return [
-        ];
+        return [];
+    }
+
+    protected function mutateFormDataBeforeSave(array $data): array
+    {
+        unset(
+            $data['last_member_number'],
+            $data['last_receipt_number']
+        );
+
+        if (! filled($data['mail_password'] ?? null)) {
+            unset($data['mail_password']);
+        }
+
+        return $data;
     }
 
     protected function getRedirectUrl(): ?string

@@ -13,8 +13,9 @@ use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
 use Illuminate\Support\Arr;
-use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
+use App\Services\AssociationClock;
+
 
 class EditMember extends EditRecord
 {
@@ -62,7 +63,7 @@ class EditMember extends EditRecord
             (! $this->record->email_opt_in && (bool) ($data['email_opt_in'] ?? false));
 
         if (Arr::get($data, 'status') === MemberStatus::Activo->value && empty(Arr::get($data, 'joined_at'))) {
-            $data['joined_at'] = Carbon::now()->toDateString();
+            $data['joined_at'] = AssociationClock::today();
         }
 
         if (
@@ -77,7 +78,7 @@ class EditMember extends EditRecord
 
         // If status is Baja and no left_at provided, set to today
         if (Arr::get($data, 'status') === MemberStatus::Baja->value && empty(Arr::get($data, 'left_at'))) {
-            $data['left_at'] = Carbon::now()->toDateString();
+            $data['left_at'] = AssociationClock::today();
         }
 
         // If trying to activate but no quota selected, revert to Pendiente and notify.
@@ -139,7 +140,7 @@ class EditMember extends EditRecord
                     return;
                 }
 
-                Quota::query()->create([
+                Quota::createAtCurrentTariff([
                     'member_id' => $this->record->id,
                     'quota_type_id' => $quotaType->id,
                     'period_start' => $periodData['period_start'],
@@ -147,7 +148,7 @@ class EditMember extends EditRecord
                     'due_date' => $periodData['due_date'],
                     'amount' => QuotaPeriodService::defaultAmount($quotaType) ?? 0,
                     'status' => QuotaStatus::Pagada,
-                    'paid_at' => now(),
+                    'paid_at' => AssociationClock::localDateTime(),
                     'payment_method' => $paymentMethodValue,
                 ]);
             }
@@ -167,7 +168,7 @@ class EditMember extends EditRecord
                     ->first();
 
                 if (! $existingQuota) {
-                    Quota::query()->create([
+                    Quota::createAtCurrentTariff([
                         'member_id' => $this->record->id,
                         'quota_type_id' => $quotaType->id,
                         'period_start' => $periodData['period_start'],
@@ -180,15 +181,11 @@ class EditMember extends EditRecord
             }
         }
 
-        // Sync last_member_number if this record's number is greater
-        $memberNumber = (int) $this->record->member_number;
-        if ($memberNumber > 0) {
-            $association = Association::first();
-            if (! $association) {
-                Association::create(['last_member_number' => $memberNumber]);
-            } elseif ($memberNumber > $association->last_member_number) {
-                $association->update(['last_member_number' => $memberNumber]);
-            }
+        // Sincronizar el contador sin permitir retrocesos.
+        if (filled($this->record->member_number)) {
+            Association::syncLastMemberNumber(
+                (string) $this->record->member_number
+            );
         }
     }
 

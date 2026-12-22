@@ -11,6 +11,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
 
 class Transaction extends Model
 {
@@ -38,6 +40,49 @@ class Transaction extends Model
         'date' => 'date',
         'source_type' => TransactionSourceType::class,
     ];
+
+    protected static function booted(): void
+    {
+        static::saving(function (self $transaction): void {
+            Validator::make(
+                [
+                    'amount' =>
+                        $transaction->getAttributes()['amount'] ?? null,
+                ],
+                [
+                    'amount' => [
+                        'bail',
+                        'required',
+                        'numeric',
+                        'decimal:0,2',
+                        'min:0.01',
+                        'max:99999999.99',
+                    ],
+                ],
+                [
+                    'amount.required' => 'El importe es obligatorio.',
+                    'amount.numeric' => 'Introduce un importe numérico.',
+                    'amount.decimal' => 'El importe admite un máximo de dos decimales.',
+                    'amount.min' => 'El importe mínimo es 0,01 €.',
+                    'amount.max' => 'El importe supera el máximo permitido.',
+                ]
+            )->validate();
+        });
+        static::deleting(function (self $transaction): void {
+            if ($transaction->hasProtectedHistory()) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'transaction' => 'No se puede eliminar un movimiento contable protegido o con partidas relacionadas.',
+                ]);
+            }
+        });
+    }
+
+    public function hasProtectedHistory(): bool
+    {
+        return $this->source_type !== \App\Enums\TransactionSourceType::Manual
+            || $this->parent_transaction_id !== null
+            || $this->childTransactions()->exists();
+    }
 
     public function parentTransaction(): BelongsTo
     {

@@ -33,7 +33,7 @@ class ViewRegistration extends ViewRecord
                     ->label('Recibo completo')
                     ->icon('heroicon-o-document-duplicate')
                     ->color('gray')
-                    ->visible(fn (): bool => $this->record->status !== RegistrationStatus::Cancelada)
+                    ->visible(fn (): bool => $this->record->canPrintReceipt())
                     ->url(fn () => route('registrations.receipt.show', [
                         'registration' => $this->record->id,
                         'type' => 'full',
@@ -43,7 +43,7 @@ class ViewRegistration extends ViewRecord
                     ->label('Recibo de asociación')
                     ->icon('heroicon-o-building-office-2')
                     ->color('gray')
-                    ->visible(fn (): bool => $this->record->status !== RegistrationStatus::Cancelada)
+                    ->visible(fn (): bool => $this->record->canPrintReceipt())
                     ->url(fn () => route('registrations.receipt.show', [
                         'registration' => $this->record->id,
                         'type' => 'association',
@@ -53,7 +53,7 @@ class ViewRegistration extends ViewRecord
                     ->label('Recibo de participante')
                     ->icon('heroicon-o-user')
                     ->color('gray')
-                    ->visible(fn (): bool => $this->record->status !== RegistrationStatus::Cancelada)
+                    ->visible(fn (): bool => $this->record->canPrintReceipt())
                     ->url(fn () => route('registrations.receipt.show', [
                         'registration' => $this->record->id,
                         'type' => 'member',
@@ -63,7 +63,7 @@ class ViewRegistration extends ViewRecord
                     ->label('Nota de devolución')
                     ->icon('heroicon-o-arrow-uturn-left')
                     ->color('warning')
-                    ->visible(fn (): bool => $this->record->status === RegistrationStatus::Cancelada)
+                    ->visible(fn (): bool => $this->record->canPrintRefundReceipt())
                     ->url(fn () => route('registrations.receipt.show', [
                         'registration' => $this->record->id,
                         'type' => 'refund',
@@ -73,12 +73,13 @@ class ViewRegistration extends ViewRecord
                 ->label('Imprimir')
                 ->icon('heroicon-o-printer')
                 ->color('gray')
+                ->visible(fn (): bool => $this->record->canPrintReceipt() || $this->record->canPrintRefundReceipt())
                 ->button(),
             Action::make('confirm')
                 ->label('Confirmar')
                 ->icon('heroicon-o-check-circle')
                 ->color('success')
-                ->visible(fn (): bool => $this->record->status === RegistrationStatus::Pendiente)
+                ->visible(fn (): bool => RegistrationResource::canEdit($this->record) && $this->record->status === RegistrationStatus::Pendiente)
                 ->schema([
                     Select::make('payment_method')
                         ->label('Método de pago')
@@ -91,6 +92,7 @@ class ViewRegistration extends ViewRecord
                         ->rows(3),
                 ])
                 ->action(function (array $data): void {
+                    abort_unless(RegistrationResource::canEdit($this->record), 403);
                     $paymentMethod = $data['payment_method'] instanceof PaymentMethod
                         ? $data['payment_method']->value
                         : (string) $data['payment_method'];
@@ -120,11 +122,10 @@ class ViewRegistration extends ViewRecord
                 ->label('Cancelar')
                 ->icon('heroicon-o-x-circle')
                 ->color('danger')
-                ->visible(fn (): bool => $this->record->status !== RegistrationStatus::Cancelada)
+                ->visible(fn (): bool => RegistrationResource::canEdit($this->record) && $this->record->status !== RegistrationStatus::Cancelada)
                 ->requiresConfirmation()
                 ->action(function (): void {
-                    $wasConfirmed = $this->record->status === RegistrationStatus::Confirmada;
-
+                    abort_unless(RegistrationResource::canEdit($this->record), 403);
                     $this->record->update([
                         'status' => RegistrationStatus::Cancelada,
                     ]);
@@ -135,7 +136,7 @@ class ViewRegistration extends ViewRecord
                         ->success()
                         ->title('Inscripción cancelada');
 
-                    if ($wasConfirmed) {
+                    if ($this->record->canPrintRefundReceipt()) {
                         $notification->actions([
                             Action::make('printRefund')
                                 ->label('Imprimir nota de devolución')

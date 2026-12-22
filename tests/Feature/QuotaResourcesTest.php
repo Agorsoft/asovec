@@ -333,7 +333,7 @@ test('accion de editar cuota permite marcarla como pagada', function () {
         ->and($quota->payment_method)->toBe('Transferencia');
 });
 
-test('la vista de cuota permite imprimir recibo en PDF para los cuatro tipos', function () {
+test('la cuota permite imprimir justificantes segun su situacion contable', function () {
     $this->actingAs(User::factory()->create(['is_admin' => true]));
 
     Association::factory()->create();
@@ -344,6 +344,7 @@ test('la vista de cuota permite imprimir recibo en PDF para los cuatro tipos', f
         'default_amount' => 12,
         'grace_days' => 0,
         'sort_order' => 1,
+        'refund_days' => 15,
         'align_period_start' => false,
     ]);
 
@@ -357,8 +358,8 @@ test('la vista de cuota permite imprimir recibo en PDF para los cuatro tipos', f
     $quota = Quota::query()->create([
         'member_id' => $member->id,
         'quota_type_id' => $quotaType->id,
-        'period_start' => '2026-06-01',
-        'period_end' => '2026-06-30',
+        'period_start' => now()->startOfMonth()->toDateString(),
+        'period_end' => now()->endOfMonth()->toDateString(),
         'amount' => 12,
         'status' => QuotaStatus::Pagada->value,
         'paid_at' => now(),
@@ -366,7 +367,8 @@ test('la vista de cuota permite imprimir recibo en PDF para los cuatro tipos', f
         'payment_method' => 'Transferencia',
     ]);
 
-    foreach (['full', 'association', 'member', 'refund', 'refund_association', 'refund_member'] as $receiptType) {
+    // Comprobar los recibos de cobro.
+    foreach (['full', 'association', 'member'] as $receiptType) {
         $response = $this->get(route('quotas.receipt.show', [
             'quota' => $quota->id,
             'type' => $receiptType,
@@ -374,8 +376,53 @@ test('la vista de cuota permite imprimir recibo en PDF para los cuatro tipos', f
 
         $response->assertOk();
 
-        expect((string) $response->headers->get('content-type'))->toContain('application/pdf');
+        expect((string) $response->headers->get('content-type'))
+            ->toContain('application/pdf');
     }
+
+    // Todavía no existe ninguna devolución.
+    foreach ([
+        'refund',
+        'refundA5',
+        'refund_association',
+        'refund_member',
+    ] as $receiptType) {
+        $this->get(route('quotas.receipt.show', [
+            'quota' => $quota->id,
+            'type' => $receiptType,
+        ]))->assertNotFound();
+    }
+
+    // Cancelar la cuota y generar su devolución.
+    $quota->update([
+        'status' => QuotaStatus::Cancelada,
+    ]);
+
+    $quota->refresh();
+
+    // Comprobar los justificantes de devolución.
+    foreach ([
+        'refund',
+        'refundA5',
+        'refund_association',
+        'refund_member',
+    ] as $receiptType) {
+        $response = $this->get(route('quotas.receipt.show', [
+            'quota' => $quota->id,
+            'type' => $receiptType,
+        ]));
+
+        $response->assertOk();
+
+        expect((string) $response->headers->get('content-type'))
+            ->toContain('application/pdf');
+    }
+
+    // El recibo original sigue estando disponible.
+    $this->get(route('quotas.receipt.show', [
+        'quota' => $quota->id,
+        'type' => 'full',
+    ]))->assertOk();
 });
 
 test('listado de cuotas incluye exportacion inmediata con columnas opcionales', function () {

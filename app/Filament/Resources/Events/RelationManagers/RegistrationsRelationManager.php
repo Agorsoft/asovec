@@ -8,11 +8,9 @@ use App\Enums\RegistrationType;
 use App\Filament\Resources\Registrations\RegistrationResource;
 use App\Models\Member;
 use App\Models\Registration;
+use App\Models\User;
 use App\Services\EventRegistrationCsv;
 use Filament\Actions\Action;
-use Filament\Actions\BulkActionGroup;
-use Filament\Actions\DeleteAction;
-use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\Select;
@@ -27,6 +25,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 
 class RegistrationsRelationManager extends RelationManager
@@ -34,6 +33,12 @@ class RegistrationsRelationManager extends RelationManager
     protected static string $relationship = 'registrations';
 
     protected static ?string $title = 'Inscripciones';
+
+    public static function canViewForRecord(Model $ownerRecord, string $pageClass): bool
+    {
+        return (User::current()?->hasPermission('registrations.view') ?? false)
+            && parent::canViewForRecord($ownerRecord, $pageClass);
+    }
 
     public function form(Schema $schema): Schema
     {
@@ -115,10 +120,15 @@ class RegistrationsRelationManager extends RelationManager
                 Action::make('exportFilteredRegistrations')
                     ->label('Exportar listado filtrado')
                     ->icon('heroicon-o-arrow-down-tray')
-                    ->action(fn () => EventRegistrationCsv::download(
-                        $this->getOwnerRecord(),
-                        $this->getTableQueryForExport()->with(['member', 'sponsorMember'])->get(),
-                    )),
+                    ->visible(fn (): bool => User::current()?->hasPermission('registrations.view') ?? false)
+                    ->action(function () {
+                        abort_unless(User::current()?->hasPermission('registrations.view'), 403);
+
+                        return EventRegistrationCsv::download(
+                            $this->getOwnerRecord(),
+                            $this->getTableQueryForExport()->with(['member', 'sponsorMember'])->get(),
+                        );
+                    }),
             ])
             ->columns([
                 TextColumn::make('registration_number')
@@ -216,12 +226,6 @@ class RegistrationsRelationManager extends RelationManager
                 ViewAction::make(),
                 EditAction::make()->url(fn (Registration $record): ?string => $record->isVentaEspecial() ? RegistrationResource::getUrl('edit', ['record' => $record]) : null)
                     ->visible(fn (Registration $record): bool => RegistrationResource::canEdit($record)),
-                DeleteAction::make()->visible(fn (Registration $record): bool => RegistrationResource::canDelete($record)),
-            ])
-            ->toolbarActions([
-                BulkActionGroup::make([
-                    DeleteBulkAction::make()->visible(fn (): bool => $this->getOwnerRecord()->event_type !== EventType::Venta),
-                ]),
             ]);
     }
 }

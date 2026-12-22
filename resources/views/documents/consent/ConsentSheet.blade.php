@@ -351,7 +351,7 @@
         <div class="date-block">
             <div class="date-label">Lugar y fecha</div>
             <div class="date-line">
-                {{ $association?->city ? $association->city . ', ' : '' }}{{ now()->format('d/m/Y') }}
+                {{ $association?->city ? $association->city . ', ' : '' }}{{ \App\Services\AssociationClock::now()->format('d/m/Y') }}
             </div>
         </div>
         <div class="consent-signature-block">

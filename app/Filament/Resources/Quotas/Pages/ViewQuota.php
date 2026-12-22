@@ -19,6 +19,7 @@ use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Mail;
+use App\Services\AssociationClock;
 
 class ViewQuota extends ViewRecord
 {
@@ -39,7 +40,7 @@ class ViewQuota extends ViewRecord
                     ->label('Recibo completo')
                     ->icon('heroicon-o-document-duplicate')
                     ->color('gray')
-                    ->visible(fn (): bool => ! in_array($this->record->status, [QuotaStatus::Cancelada, QuotaStatus::Pendiente], true))
+                    ->visible(fn (): bool => $this->record->canPrintReceipt())
                     ->url(fn () => route('quotas.receipt.show', [
                         'quota' => $this->record->id,
                         'type' => 'full',
@@ -49,7 +50,7 @@ class ViewQuota extends ViewRecord
                     ->label('Recibo de asociación')
                     ->icon('heroicon-o-building-office-2')
                     ->color('gray')
-                    ->visible(fn (): bool => ! in_array($this->record->status, [QuotaStatus::Cancelada, QuotaStatus::Pendiente], true))
+                    ->visible(fn (): bool => $this->record->canPrintReceipt())
                     ->url(fn () => route('quotas.receipt.show', [
                         'quota' => $this->record->id,
                         'type' => 'association',
@@ -59,7 +60,7 @@ class ViewQuota extends ViewRecord
                     ->label('Recibo de socio')
                     ->icon('heroicon-o-user')
                     ->color('gray')
-                    ->visible(fn (): bool => ! in_array($this->record->status, [QuotaStatus::Cancelada, QuotaStatus::Pendiente], true))
+                    ->visible(fn (): bool => $this->record->canPrintReceipt())
                     ->url(fn () => route('quotas.receipt.show', [
                         'quota' => $this->record->id,
                         'type' => 'member',
@@ -69,7 +70,7 @@ class ViewQuota extends ViewRecord
                     ->label('Nota de devolución')
                     ->icon('heroicon-o-arrow-uturn-left')
                     ->color('warning')
-                    ->visible(fn (): bool => $this->record->status === QuotaStatus::Cancelada)
+                    ->visible(fn (): bool => $this->record->canPrintRefundReceipt())
                     ->url(fn () => route('quotas.receipt.show', [
                         'quota' => $this->record->id,
                         'type' => 'refund',
@@ -89,6 +90,7 @@ class ViewQuota extends ViewRecord
                 ->label('Imprimir')
                 ->icon('heroicon-o-printer')
                 ->color('gray')
+                ->visible(fn (): bool => $this->record->canPrintReceipt() || $this->record->canPrintRefundReceipt() || $this->record->canPrintPendingNotice())
                 ->button(),
             Action::make('sendEmail')
                 ->label('Enviar')
@@ -125,7 +127,7 @@ class ViewQuota extends ViewRecord
                     $memberName = $this->record->member?->full_name ?? '-';
 
                     if (in_array($this->record->status, [QuotaStatus::Pendiente, QuotaStatus::Vencida], true)) {
-                        $noticeDate = now()->format('d/m/Y');
+                        $noticeDate = AssociationClock::now()->format('d/m/Y');
                         $pdfBytes = $pdfService->renderView('documents.quotas.QuotaPendingNoticeA5', [
                             'quota' => $this->record,
                             'association' => $association,
@@ -156,12 +158,28 @@ class ViewQuota extends ViewRecord
                 ->label('Pagar')
                 ->icon('heroicon-o-check-circle')
                 ->color('success')
-                ->visible(fn (): bool => $this->record->status !== QuotaStatus::Pagada)
+                ->visible(fn (): bool => in_array(
+                    $this->record->status,
+                    [
+                        QuotaStatus::Pendiente,
+                        QuotaStatus::Vencida,
+                    ],
+                    true
+                ))
                 ->schema([
                     Select::make('payment_method')
                         ->label('Método de pago')
                         ->options(fn (): array => Association::paymentMethodOptions())
-                        ->default(fn (): ?string => Association::defaultPaymentMethod())
+                        ->default(function (): ?string {
+                            $method = $this->record->payment_method;
+                            return filled($method)
+                                && array_key_exists(
+                                    $method,
+                                    Association::paymentMethodOptions()
+                                )
+                                ? $method
+                                : Association::defaultPaymentMethod();
+                        })
                         ->native(false)
                         ->required(),
                     Textarea::make('notes')
@@ -202,7 +220,6 @@ class ViewQuota extends ViewRecord
                     && $this->record->canBeCancelled())
                 ->requiresConfirmation()
                 ->action(function (): void {
-                    $wasPaid = $this->record->status === QuotaStatus::Pagada;
 
                     $this->record->update([
                         'status' => QuotaStatus::Cancelada,
@@ -214,7 +231,7 @@ class ViewQuota extends ViewRecord
                         ->success()
                         ->title('Cuota cancelada');
 
-                    if ($wasPaid) {
+                    if ($this->record->canPrintRefundReceipt()) {
                         $notification->actions([
                             Action::make('printRefund')
                                 ->label('Imprimir nota de devolución')

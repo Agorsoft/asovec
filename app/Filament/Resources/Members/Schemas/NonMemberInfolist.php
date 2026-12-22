@@ -17,7 +17,7 @@ class NonMemberInfolist
                     ->schema([
                         TextEntry::make('first_name')->label('Nombre')->extraAttributes(['class' => 'readonly-entry'])->default('Sin datos')->columnSpan(2),
                         TextEntry::make('last_name')->label('Apellidos')->extraAttributes(['class' => 'readonly-entry'])->default('Sin datos')->columnSpan(4),
-                        TextEntry::make('dni')->label('DNI')->extraAttributes(['class' => 'readonly-entry'])->default('Sin datos')->columnSpan(2),
+                        TextEntry::make('dni')->label('DNI/NIF')->extraAttributes(['class' => 'readonly-entry'])->default('Sin datos')->columnSpan(2),
                         TextEntry::make('birth_date')
                             ->label('Fecha de nacimiento')
                             ->date('d/m/Y')
@@ -26,7 +26,7 @@ class NonMemberInfolist
                             ->default('Sin datos')
                             ->columnSpan(2),
                         TextEntry::make('gender')->label('Género')->extraAttributes(['class' => 'readonly-entry'])->default('Sin datos')->columnSpan(2),
-                        Section::make('')
+                        Section::make('Datos de contacto')
                             ->schema([
                                 TextEntry::make('address')->label('Dirección')->extraAttributes(['class' => 'readonly-entry'])->default('Sin datos')->columnSpan(6),
                                 TextEntry::make('postal_code')->label('Código postal')->extraAttributes(['class' => 'readonly-entry'])->default('Sin datos')->columnSpan(2),
@@ -39,7 +39,7 @@ class NonMemberInfolist
                             ->schema([
                                 IconEntry::make('whatsapp_opt_in')->label('WhatsApp')->boolean()->columnSpan(4),
                                 IconEntry::make('sms_opt_in')->label('Mensaje SMS')->boolean()->columnSpan(4),
-                                IconEntry::make('email_opt_in')->label('Correo electrónico')->boolean()->inlineLabel(true)->columnSpan(4),
+                                IconEntry::make('email_opt_in')->label('Correo electrónico')->boolean()->columnSpan(4),
                             ])->columns(12)->columnSpanFull()->extraAttributes(['class' => 'mt-4']),
                         TextEntry::make('notes')->label('Notas')->extraAttributes(['class' => 'readonly-entry'])->default('Sin datos')->columnSpanFull(),
                     ])->columns(6)->columnSpanFull(),

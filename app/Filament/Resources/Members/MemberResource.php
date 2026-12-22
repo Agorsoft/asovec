@@ -22,6 +22,7 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
 use UnitEnum;
+use App\Filament\Resources\Members\Pages\ConvertNonMember;
 
 class MemberResource extends Resource
 {
@@ -73,12 +74,18 @@ class MemberResource extends Resource
             'view-non-member' => ViewNonMember::route('/{record}/non-member'),
             'edit' => EditMember::route('/{record}/edit'),
             'edit-non-member' => EditNonMember::route('/{record}/edit-non-member'),
+            'convert-non-member' => ConvertNonMember::route('/{record}/convert-non-member'),
         ];
     }
 
     public static function canViewAny(): bool
     {
         return User::current()?->hasPermission('members.view') ?? false;
+    }
+
+    public static function canView(Model $record): bool
+    {
+        return static::canViewAny();
     }
 
     public static function canCreate(): bool
@@ -93,6 +100,7 @@ class MemberResource extends Resource
 
     public static function canDelete(Model $record): bool
     {
-        return User::current()?->is_admin ?? false;
+        return (User::current()?->is_admin ?? false)
+            && ! $record->hasProtectedHistory();
     }
 }

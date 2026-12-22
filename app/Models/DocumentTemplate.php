@@ -39,6 +39,17 @@ class DocumentTemplate extends Model
         });
     }
 
+    public function requiresQuota(): bool
+    {
+        foreach ($this->detected_variables ?? [] as $variable) {
+            if (str_starts_with($variable, 'quota.') || str_starts_with($variable, 'quota_type.')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public function generations(): HasMany
     {
         return $this->hasMany(DocumentGeneration::class, 'template_id');

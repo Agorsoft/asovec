@@ -12,8 +12,13 @@ final class WebRestoreGate
     {
         $request = request();
 
-        return $request->isMethod('POST') && $request->is('asovec/sql/restaurar')
+        return $request->isMethod('POST') && $request->is('asovec/sql/restaurar', 'asovec/zip/restaurar')
             && is_resource($request->attributes->get(self::DIRECT_LOCK_ATTRIBUTE));
+    }
+
+    public static function directFullRequestLocked(): bool
+    {
+        return self::directRequestLocked() && request()->is('asovec/zip/restaurar');
     }
 
     public static function assertDirectRequest(): void

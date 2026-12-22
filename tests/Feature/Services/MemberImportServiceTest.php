@@ -72,8 +72,8 @@ describe('MemberImportService', function () {
 
             $member = Member::first();
             expect($member->member_number)->toBe('0001')
-                ->and($member->first_name)->toBe('Juan')
-                ->and($member->last_name)->toBe('García')
+                ->and($member->first_name)->toBe('JUAN')
+                ->and($member->last_name)->toBe('GARCÍA')
                 ->and($member->dni)->toBe('12345678A')
                 ->and($member->gender)->toBe(Gender::Hombre)
                 ->and($member->birth_date->format('Y-m-d'))->toBe('1980-05-15')

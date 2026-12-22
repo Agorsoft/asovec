@@ -23,6 +23,8 @@ use Livewire\Livewire;
 uses(RefreshDatabase::class);
 
 test('un no socio no ve cuotas pero si inscripciones como relaciones', function () {
+    $this->actingAs(User::factory()->create(['is_admin' => true]));
+
     $nonMember = Member::query()->create([
         'first_name' => 'Nora',
         'last_name' => 'Vega',

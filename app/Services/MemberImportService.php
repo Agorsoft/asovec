@@ -168,7 +168,7 @@ class MemberImportService
                 $joinedAt = $quotaData['paid_date'];
             }
         } elseif (! $joinedAt) {
-            $joinedAt = now();
+            $joinedAt = AssociationClock::now();
         }
 
         return [
@@ -207,13 +207,40 @@ class MemberImportService
         }
 
         $quotaTypeName = filled($row['quota_type_name'] ?? null) ? trim($row['quota_type_name']) : null;
-        $customAmount = filled($row['custom_amount'] ?? null) ? trim($row['custom_amount']) : null;
+        $customAmount = filled($row['custom_amount'] ?? null)
+            ? trim($row['custom_amount'])
+            : null;
+
+        if ($customAmount !== null) {
+
+            $customAmount = str_replace(',', '.', $customAmount);
+
+            $validator = \Illuminate\Support\Facades\Validator::make(
+                ['custom_amount' => $customAmount],
+                [
+                    'custom_amount' => [
+                        'bail',
+                        'required',
+                        'numeric',
+                        'decimal:0,2',
+                        'min:0.01',
+                        'max:99999999.99',
+                    ],
+                ]
+            );
+
+            if ($validator->fails()) {
+                throw new \InvalidArgumentException(
+                    'Importe personalizado de cuota inválido: '.$customAmount
+                );
+            }
+        }
         $periodType = filled($row['period_type'] ?? null) ? trim($row['period_type']) : null;
 
         return [
             'paid_date' => $date,
             'quota_type_name' => $quotaTypeName,
-            'custom_amount' => $customAmount ? (float) $customAmount : null,
+            'custom_amount' => $customAmount,
             'period_type' => $periodType,
         ];
     }
@@ -260,7 +287,7 @@ class MemberImportService
 
         $periodData = QuotaPeriodService::forMember($member, $quotaType);
 
-        Quota::create([
+        Quota::createAtCurrentTariff([
             'member_id' => $member->id,
             'quota_type_id' => $quotaType->id,
             'period_start' => $periodData['period_start'],
@@ -324,7 +351,7 @@ class MemberImportService
         $paidDate = $quotaData['paid_date'];
         [$periodStart, $periodEnd] = static::calculatePeriod($paidDate, $periodType, $quotaType);
 
-        $amount = $quotaData['custom_amount'] ?? (float) $quotaType->default_amount;
+        $amount = $quotaData['custom_amount'] ?? $quotaType->default_amount;
 
         Quota::create([
             'member_id' => $member->id,
@@ -335,7 +362,6 @@ class MemberImportService
             'status' => QuotaStatus::Pagada,
             'paid_at' => $paidDate,
             'payment_method' => Association::defaultPaymentMethod() ?: 'Transferencia',
-            'receipt_number' => Association::nextReceiptNumber(),
         ]);
     }
 
@@ -436,29 +462,6 @@ class MemberImportService
 
     private static function syncAssociationLastMemberNumber(): void
     {
-        $maxMemberNumber = (int) Member::query()
-            ->selectRaw('COALESCE(MAX(CAST(member_number AS UNSIGNED)), 0) as max_member_number')
-            ->value('max_member_number');
-
-        if ($maxMemberNumber <= 0) {
-            return;
-        }
-
-        $association = Association::query()->first();
-
-        if (! $association) {
-            Association::query()->create([
-                'name' => 'Asociación',
-                'last_member_number' => $maxMemberNumber,
-                'receipt_number_mask' => '{Y:2}-{N:4}',
-                'last_receipt_number' => 0,
-            ]);
-
-            return;
-        }
-
-        if ((int) $association->last_member_number < $maxMemberNumber) {
-            $association->update(['last_member_number' => $maxMemberNumber]);
-        }
+        Association::syncLastMemberNumber();
     }
 }

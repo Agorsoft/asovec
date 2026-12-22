@@ -5,12 +5,10 @@ namespace App\Filament\Resources\Members\RelationManagers;
 use App\Enums\RegistrationStatus;
 use App\Enums\RegistrationType;
 use App\Models\Registration;
+use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
-use Filament\Actions\BulkActionGroup;
 use Filament\Actions\CreateAction;
-use Filament\Actions\DeleteAction;
-use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Infolists\Components\TextEntry;
@@ -21,12 +19,19 @@ use Filament\Support\Enums\FontWeight;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Model;
 
 class RegistrationsRelationManager extends RelationManager
 {
     protected static string $relationship = 'registrations';
 
     protected static ?string $title = 'Inscripciones';
+
+    public static function canViewForRecord(Model $ownerRecord, string $pageClass): bool
+    {
+        return (User::current()?->hasPermission('registrations.view') ?? false)
+            && parent::canViewForRecord($ownerRecord, $pageClass);
+    }
 
     public function form(Schema $schema): Schema
     {
@@ -134,7 +139,7 @@ class RegistrationsRelationManager extends RelationManager
                         ->label('Nota de devolución')
                         ->icon('heroicon-o-document-duplicate')
                         ->color('warning')
-                        ->visible(fn (Registration $record): bool => $record->status === RegistrationStatus::Cancelada)
+                        ->visible(fn (Registration $record): bool => $record->canPrintRefundReceipt())
                         ->url(fn (Registration $record): string => route('registrations.receipt.show', [
                             'registration' => $record->id,
                             'type' => 'refund',
@@ -144,7 +149,7 @@ class RegistrationsRelationManager extends RelationManager
                         ->label('Nota de asociación')
                         ->icon('heroicon-o-building-office-2')
                         ->color('warning')
-                        ->visible(fn (Registration $record): bool => $record->status === RegistrationStatus::Cancelada)
+                        ->visible(fn (Registration $record): bool => $record->canPrintRefundReceipt())
                         ->url(fn (Registration $record): string => route('registrations.receipt.show', [
                             'registration' => $record->id,
                             'type' => 'refund_association',
@@ -154,7 +159,7 @@ class RegistrationsRelationManager extends RelationManager
                         ->label('Nota de participante')
                         ->icon('heroicon-o-user')
                         ->color('warning')
-                        ->visible(fn (Registration $record): bool => $record->status === RegistrationStatus::Cancelada)
+                        ->visible(fn (Registration $record): bool => $record->canPrintRefundReceipt())
                         ->url(fn (Registration $record): string => route('registrations.receipt.show', [
                             'registration' => $record->id,
                             'type' => 'refund_member',
@@ -164,7 +169,7 @@ class RegistrationsRelationManager extends RelationManager
                         ->label('Recibo completo')
                         ->icon('heroicon-o-document-duplicate')
                         ->color('gray')
-                        ->visible(fn (Registration $record): bool => $record->status !== RegistrationStatus::Cancelada)
+                        ->visible(fn (Registration $record): bool => $record->canPrintReceipt())
                         ->url(fn (Registration $record): string => route('registrations.receipt.show', [
                             'registration' => $record->id,
                             'type' => 'full',
@@ -174,7 +179,7 @@ class RegistrationsRelationManager extends RelationManager
                         ->label('Recibo de asociación')
                         ->icon('heroicon-o-building-office-2')
                         ->color('gray')
-                        ->visible(fn (Registration $record): bool => $record->status !== RegistrationStatus::Cancelada)
+                        ->visible(fn (Registration $record): bool => $record->canPrintReceipt())
                         ->url(fn (Registration $record): string => route('registrations.receipt.show', [
                             'registration' => $record->id,
                             'type' => 'association',
@@ -184,7 +189,7 @@ class RegistrationsRelationManager extends RelationManager
                         ->label('Recibo de participante')
                         ->icon('heroicon-o-user')
                         ->color('gray')
-                        ->visible(fn (Registration $record): bool => $record->status !== RegistrationStatus::Cancelada)
+                        ->visible(fn (Registration $record): bool => $record->canPrintReceipt())
                         ->url(fn (Registration $record): string => route('registrations.receipt.show', [
                             'registration' => $record->id,
                             'type' => 'member',
@@ -197,12 +202,6 @@ class RegistrationsRelationManager extends RelationManager
                     ->button(),
                 ViewAction::make(),
                 EditAction::make(),
-                DeleteAction::make(),
-            ])
-            ->toolbarActions([
-                BulkActionGroup::make([
-                    DeleteBulkAction::make(),
-                ]),
             ]);
     }
 }

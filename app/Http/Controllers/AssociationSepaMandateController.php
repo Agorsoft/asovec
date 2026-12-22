@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Association;
 use Illuminate\View\View;
+use App\Services\AssociationClock;
 
 class AssociationSepaMandateController extends Controller
 {
@@ -25,7 +26,7 @@ class AssociationSepaMandateController extends Controller
             'creditorCity' => $association->city,
             'creditorProvince' => $association->province,
             'creditorCountry' => $association->country,
-            'issuedAt' => now(),
+            'issuedAt' => AssociationClock::now(),
         ]);
     }
 }

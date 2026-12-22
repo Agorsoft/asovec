@@ -72,6 +72,11 @@ class EventResource extends Resource
         return User::current()?->hasPermission('events.view') ?? false;
     }
 
+    public static function canView(Model $record): bool
+    {
+        return static::canViewAny();
+    }
+
     public static function canCreate(): bool
     {
         return User::current()?->hasPermission('events.create') ?? false;
@@ -80,6 +85,11 @@ class EventResource extends Resource
     public static function canEdit(Model $record): bool
     {
         return User::current()?->hasPermission('events.edit') ?? false;
+    }
+
+    public static function canDeleteAny(): bool
+    {
+        return false;
     }
 
     public static function canDelete(Model $record): bool

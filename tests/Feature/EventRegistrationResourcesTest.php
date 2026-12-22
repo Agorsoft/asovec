@@ -87,7 +87,7 @@ test('se puede crear un evento desde el CRUD', function () {
 
     expect($event)->not()->toBeNull()
         ->and($event->event_code)->toMatch('/^EVT-\d{2}-\d{4}$/')
-        ->and($event->name)->toBe('Excursión Sierra Norte');
+        ->and($event->name)->toBe('EXCURSIÓN SIERRA NORTE');
 });
 
 test('los eventos de venta usan el prefijo VNT en el codigo', function () {
@@ -283,10 +283,10 @@ test('las opciones de acompañante incluyen no socios y socios no activos', func
     $values = array_values($options);
 
     expect($values)
-        ->toContain('No Socio')
-        ->toContain('Socio Baja')
-        ->toContain('Socio Pendiente')
-        ->not->toContain('Socio Activo');
+        ->toContain('NO SOCIO')
+        ->toContain('SOCIO BAJA')
+        ->toContain('SOCIO PENDIENTE')
+        ->not->toContain('SOCIO ACTIVO');
 });
 
 test('inscripcion no socio con socio pendiente se bloquea con mensaje especifico', function () {
@@ -708,12 +708,16 @@ test('accion de editar inscripcion permite confirmar', function () {
         ->and($registration->paid_at)->not()->toBeNull();
 });
 
-test('la impresion de recibo permite completo, asociacion, socio y devolucion', function () {
+
+test('la inscripcion permite imprimir justificantes segun su situacion contable', function () {
     $this->actingAs(User::factory()->create(['is_admin' => true]));
 
     Association::factory()->create();
 
-    $event = Event::factory()->create();
+    $event = Event::factory()->create([
+        'base_price' => 15,
+        'non_member_surcharge' => 2,
+    ]);
 
     $participant = Member::query()->create([
         'member_number' => 'NM-9998',
@@ -726,9 +730,35 @@ test('la impresion de recibo permite completo, asociacion, socio y devolucion', 
         'event_id' => $event->id,
         'member_id' => $participant->id,
         'registration_type' => RegistrationType::NoSocio->value,
+        'status' => RegistrationStatus::Pendiente,
     ]);
 
-    foreach (['full', 'association', 'member', 'refund', 'refund_association', 'refund_member'] as $receiptType) {
+    $receiptTypes = [
+        'full',
+        'association',
+        'member',
+    ];
+
+    $refundTypes = [
+        'refund',
+        'refundA5',
+        'refund_association',
+        'refund_member',
+    ];
+
+    // Una inscripción pendiente no tiene justificantes.
+    foreach (array_merge($receiptTypes, $refundTypes) as $receiptType) {
+        $this->get(route('registrations.receipt.show', [
+            'registration' => $registration->id,
+            'type' => $receiptType,
+        ]))->assertNotFound();
+    }
+
+    // Confirmar la inscripción y generar el ingreso.
+    $registration->confirm('Transferencia');
+
+    // Comprobar los recibos de cobro.
+    foreach ($receiptTypes as $receiptType) {
         $response = $this->get(route('registrations.receipt.show', [
             'registration' => $registration->id,
             'type' => $receiptType,
@@ -736,9 +766,47 @@ test('la impresion de recibo permite completo, asociacion, socio y devolucion', 
 
         $response->assertOk();
 
-        expect((string) $response->headers->get('content-type'))->toContain('application/pdf');
+        expect((string) $response->headers->get('content-type'))
+            ->toContain('application/pdf');
+    }
+
+    // Todavía no existe ninguna devolución.
+    foreach ($refundTypes as $receiptType) {
+        $this->get(route('registrations.receipt.show', [
+            'registration' => $registration->id,
+            'type' => $receiptType,
+        ]))->assertNotFound();
+    }
+
+    // Cancelar la inscripción y generar la devolución.
+    $registration->update([
+        'status' => RegistrationStatus::Cancelada,
+    ]);
+
+    $registration->refresh();
+
+    // Comprobar los justificantes de devolución.
+    foreach ($refundTypes as $receiptType) {
+        $response = $this->get(route('registrations.receipt.show', [
+            'registration' => $registration->id,
+            'type' => $receiptType,
+        ]));
+
+        $response->assertOk();
+
+        expect((string) $response->headers->get('content-type'))
+            ->toContain('application/pdf');
+    }
+
+    // Los recibos originales siguen disponibles.
+    foreach ($receiptTypes as $receiptType) {
+        $this->get(route('registrations.receipt.show', [
+            'registration' => $registration->id,
+            'type' => $receiptType,
+        ]))->assertOk();
     }
 });
+
 
 test('inscripcion duplicada muestra notificacion de error', function () {
     $this->actingAs(User::factory()->create(['is_admin' => true]));

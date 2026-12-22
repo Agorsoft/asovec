@@ -47,7 +47,7 @@ final class DatabaseRestore
     /** Allow known schema-compatible upgrades only; retain signed schema/migrations/target checks. */
     public static function compatibleVersion(?string $backup, ?string $installed): bool
     {
-        return $backup !== null && ($backup === $installed || ($backup === '1.5.0' && $installed === '1.5.1') || ($installed === '1.6.0' && in_array($backup, ['1.5.0', '1.5.1'], true)) || ($installed === '1.6.1' && in_array($backup, ['1.5.0', '1.5.1', '1.6.0'], true)));
+        return $backup !== null && ($backup === $installed || ($backup === '1.5.0' && $installed === '1.5.1') || ($installed === '1.6.0' && in_array($backup, ['1.5.0', '1.5.1'], true)) || ($installed === '1.6.1' && in_array($backup, ['1.5.0', '1.5.1', '1.6.0'], true)) || ($installed === '1.6.2' && in_array($backup, ['1.5.0', '1.5.1', '1.6.0', '1.6.1'], true)));
     }
 
     private function assertSchema(DatabaseNativeConnection $target, array $data): void
@@ -162,11 +162,14 @@ final class DatabaseRestore
     }
 
     /** Import only the authenticated, locally staged rows of a standard external SQL dump. */
-    public function restoreExternal(string $name, string $confirmation, ExternalSqlBackup $external, ?callable $progress = null, ?callable $afterImport = null, bool $directWeb = false): array
+    public function restoreExternal(string $name, string $confirmation, ExternalSqlBackup $external, ?callable $progress = null, ?callable $afterImport = null, bool $directWeb = false, ?callable $beforeImport = null): array
     {
+        if ($directWeb && (($beforeImport !== null) !== WebRestoreGate::directFullRequestLocked())) {
+            throw new BackupSafetyException('La preparación de archivos no corresponde a esta ruta de importación.');
+        }
         $this->requireMaintenance($directWeb);
 
-        return $this->backups->exclusive(function ($create) use ($name, $confirmation, $external, $progress, $afterImport, $directWeb): array {
+        return $this->backups->exclusive(function ($create) use ($name, $confirmation, $external, $progress, $afterImport, $directWeb, $beforeImport): array {
             if ($this->backups->hasPendingRestore()) {
                 throw new BackupSafetyException('Hay una restauración sin finalizar. Utilice --recover.');
             }
@@ -175,11 +178,17 @@ final class DatabaseRestore
             $target->assertClientTarget();
             [$stage, $files, $schema] = $external->openStage($name, $target);
             try {
+                if (str_starts_with((string) ($stage['owner'] ?? ''), 'zip-web:') !== ($directWeb && WebRestoreGate::directFullRequestLocked() && $beforeImport !== null)) {
+                    throw new BackupSafetyException('Una preparación ZIP web no puede restaurarse como SQL independiente.');
+                }
                 if ($directWeb) {
                     $external->assertWebSize($stage);
                 }
 
-                return $this->restorePrepared($target, $name, $create, function () use ($external, $stage, $files, $schema, $target, $directWeb): void {
+                return $this->restorePrepared($target, $name, $create, function () use ($external, $stage, $files, $schema, $target, $directWeb, $beforeImport): void {
+                    if ($beforeImport !== null) {
+                        $beforeImport();
+                    }
                     $external->apply($stage, $files, $schema, $directWeb);
                     $fresh = new DatabaseNativeConnection;
                     if ($fresh->fingerprint !== $target->fingerprint) {

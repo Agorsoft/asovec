@@ -125,9 +125,6 @@
 		$eventEndDate = $registration->event?->end_date
 			? \Illuminate\Support\Carbon::parse($registration->event->end_date)->format('d/m/Y')
 			: '-';
-		$refundDate = $registration->updated_at
-			? \Illuminate\Support\Carbon::parse($registration->updated_at)->format('d/m/Y')
-			: '-';
 
         $receiptLegend = ($receiptType ?? 'association') === 'member'
             ? 'COPIA PARA EL PARTICIPANTE'

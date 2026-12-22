@@ -4,19 +4,26 @@ namespace App\Console\Commands;
 
 use App\Services\AppVersion;
 use App\Services\DatabaseBackupBinary;
+use App\Services\DatabaseNativeConnection;
 use App\Services\UpdateHistory;
 use App\Services\WebRestoreGate;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Http;
+use App\Services\UpdatePackageUrl;
 use Symfony\Component\Process\Process;
 
 #[Signature('app:update {source : URL HTTPS o ruta local a un ZIP} {--keep-backups=3} {--no-migrate} {--no-composer} {--checksum=} {--run-id=}')]
 #[Description('Aplica una actualización ZIP completa o parcial sin eliminar archivos ajenos al paquete')]
 class AppUpdate extends Command
 {
+    private const MAX_ARCHIVE_BYTES = 268435456;
+    private const MAX_ENTRY_BYTES = 268435456;
+    private const MAX_EXPANDED_BYTES = 2147483648;
+    private const MAX_ENTRIES = 20000;
+    private const MAX_PATH_NODES = 50000;
+
     private array $environment = [];
 
     private array $journal = [];
@@ -65,8 +72,10 @@ class AppUpdate extends Command
             }
             $this->line($message);
         };
-        $lock = fopen($root.'/update.lock', 'c');
-        if (! $lock || ! flock($lock, LOCK_EX | LOCK_NB)) {
+        // Use the same inode as DatabaseBackup; never follow a symbolic lock.
+        $lockPath = $root.'/update.lock';
+        $lock = is_link($lockPath) ? false : @fopen($lockPath, 'ce');
+        if (! $lock || ! @chmod($lockPath, 0600) || ! flock($lock, LOCK_EX | LOCK_NB)) {
             $log('Error durante la actualización: ya hay otra actualización en curso.');
             file_put_contents($this->run.'/failed', date(DATE_ATOM));
             if ($lock) {
@@ -75,6 +84,8 @@ class AppUpdate extends Command
 
             return self::FAILURE;
         }
+        $httpLock = null;
+        $launchLock = null;
         $maintenance = false;
         $migrationStarted = false;
         $rollbackOk = true;
@@ -103,6 +114,19 @@ class AppUpdate extends Command
             if (config('app.maintenance.driver', 'file') !== 'file') {
                 throw new \RuntimeException('El actualizador integrado requiere APP_MAINTENANCE_DRIVER=file en un servidor único.');
             }
+            // All acquisitions are non-blocking. A restore may already own the HTTP
+            // fence and request update.lock, so never wait while holding update.lock.
+            // Also exclude a queued restore's launch between checking its marker and
+            // taking the application offline. Keep both fences until final recovery.
+            $launchLock = WebRestoreGate::lock('launch', LOCK_EX);
+            if (! $launchLock) {
+                throw new \RuntimeException('Se está iniciando una restauración. No se inició la actualización.');
+            }
+            $httpLock = WebRestoreGate::lock('http', LOCK_EX);
+            if (! $httpLock) {
+                throw new \RuntimeException('Hay peticiones u operaciones activas. No se inició la actualización.');
+            }
+            $log('Bloqueos exclusivos de peticiones y restauraciones adquiridos.');
             if (WebRestoreGate::active()) {
                 throw new \RuntimeException('Hay una restauración web en curso o pendiente.');
             }
@@ -167,6 +191,7 @@ class AppUpdate extends Command
             }
             if (! $files && ! $needComposer && ! $this->hasPendingMigrations()) {
                 $this->removeTree($tmp);
+                $this->removeTree($archive);
                 file_put_contents($this->run.'/success', date(DATE_ATOM));
                 $entry['status'] = 'unchanged';
                 $log('La aplicación ya está actualizada. No hay migraciones pendientes.');
@@ -194,9 +219,11 @@ class AppUpdate extends Command
                 $this->remember($relative);
             }
             $this->saveJournal();
-            foreach ($files as $relative => $path) {
-                $this->installFile($path, $relative);
-            }
+            $this->withInstallationMask(function () use ($files): void {
+                foreach ($files as $relative => $path) {
+                    $this->installFile($path, $relative);
+                }
+            });
             $this->saveJournal();
             $this->snapshotGeneratedFiles();
             if ($needComposer) {
@@ -211,7 +238,9 @@ class AppUpdate extends Command
                 }
                 $this->vendorInstalling = true;
                 $this->saveJournal();
-                $this->runProcess([$this->php, $this->composer, 'install', '--no-dev', '--optimize-autoloader', '--no-interaction', '--prefer-dist'], $log);
+                $this->withInstallationMask(function () use ($log): void {
+                    $this->runProcess([$this->php, $this->composer, 'install', '--no-dev', '--optimize-autoloader', '--no-interaction', '--prefer-dist'], $log);
+                });
                 $this->runProcess([$this->php, $this->composer, 'check-platform-reqs', '--no-dev', '--no-interaction'], $log);
             }
             if (! $this->autoloadIsUsable()) {
@@ -239,6 +268,7 @@ class AppUpdate extends Command
                     'previous_version' => $entry['previous_version'], 'package_version' => $entry['package_version'],
                 ], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));
                 $this->removeTree($tmp);
+                $this->removeTree($archive);
                 $this->rotateSuccessfulRuns($root, max(1, (int) $this->option('keep-backups')));
             } catch (\Throwable $e) {
                 $log('AVISO: limpieza de temporales: '.$e->getMessage());
@@ -250,6 +280,14 @@ class AppUpdate extends Command
             return self::SUCCESS;
         } catch (\Throwable $e) {
             $log('Error durante la actualización: '.$e->getMessage());
+            if (! $maintenance && ! $migrationStarted && ! $this->journal) {
+                try {
+                    $this->removeTree($this->run.'/tmp');
+                    $this->removeTree($this->run.'/package.zip');
+                } catch (\Throwable $cleanupError) {
+                    $log('AVISO: limpieza de preparación: '.$cleanupError->getMessage());
+                }
+            }
             if ($migrationStarted) {
                 // MySQL DDL may commit partially. Never blindly import a dump over a live DB.
                 $log('La migración pudo modificar la base de datos. Se conservan código nuevo y respaldos; no se restaura automáticamente la BD. Revise el log y restaure una copia coherente o complete la migración por SSH.');
@@ -283,6 +321,8 @@ class AppUpdate extends Command
                     $log('AVISO: no se pudo finalizar el historial: '.$historyError->getMessage());
                 }
             }
+            WebRestoreGate::unlock($httpLock);
+            WebRestoreGate::unlock($launchLock);
             flock($lock, LOCK_UN);
             fclose($lock);
         }
@@ -402,19 +442,88 @@ class AppUpdate extends Command
 
     private function obtainArchive(string $source): string
     {
+        // Verify and extract the same private snapshot, not a mutable upload path.
+        $target = $this->run.'/package.zip';
+        if (file_exists($target) || is_link($target)) {
+            throw new \RuntimeException('Ya existe una preparación del paquete.');
+        }
         if (preg_match('~^https://~i', $source)) {
-            // Administrative updates execute trusted code. Only use a trusted HTTPS source.
-            $response = Http::timeout(300)->withOptions(['sink' => $this->run.'/package.zip', 'allow_redirects' => ['protocols' => ['https']]])->get($source);
-            $response->throw();
-            $source = $this->run.'/package.zip';
+            $out = @fopen($target, 'xb');
+            if (! $out) {
+                throw new \RuntimeException('No se pudo reservar el paquete privado.');
+            }
+            try {
+                if (! chmod($target, 0600)) {
+                    throw new \RuntimeException('No se pudo proteger el paquete privado.');
+                }
+                UpdatePackageUrl::download($source, $this->option('checksum'), $out, self::MAX_ARCHIVE_BYTES);
+            } catch (\Throwable $e) {
+                if (is_resource($out)) {
+                    fclose($out);
+                }
+                @unlink($target);
+                throw $e;
+            } finally {
+                if (is_resource($out)) {
+                    fclose($out);
+                }
+            }
         } elseif (preg_match('~^[a-z][a-z0-9+.-]*://~i', $source)) {
             throw new \RuntimeException('Solo se admiten URLs HTTPS.');
+        } else {
+            clearstatcache(true, $source);
+            if (is_link($source) || ! is_file($source) || ! is_readable($source)) {
+                throw new \RuntimeException('Paquete inexistente, enlazado o ilegible.');
+            }
+            $in = @fopen($source, 'rb');
+            if (! $in) {
+                throw new \RuntimeException('No se pudo abrir el paquete.');
+            }
+            $out = null;
+            try {
+                $stat = fstat($in);
+                $size = $stat['size'] ?? -1;
+                if (! $stat || ($stat['mode'] & 0170000) !== 0100000 || $size < 1 || $size > self::MAX_ARCHIVE_BYTES) {
+                    throw new \RuntimeException('Paquete vacío, especial o superior a 256 MiB.');
+                }
+                $out = @fopen($target, 'xb');
+                if (! $out || ! chmod($target, 0600) || stream_copy_to_stream($in, $out, self::MAX_ARCHIVE_BYTES + 1) !== $size || ! fflush($out)) {
+                    throw new \RuntimeException('No se pudo preparar una copia exacta del paquete.');
+                }
+            } catch (\Throwable $e) {
+                if (is_resource($out)) {
+                    fclose($out);
+                    @unlink($target);
+                }
+                throw $e;
+            } finally {
+                fclose($in);
+                if (is_resource($out)) {
+                    fclose($out);
+                }
+            }
         }
-        if (! is_file($source) || ! is_readable($source) || filesize($source) > 268435456) {
-            throw new \RuntimeException('Paquete inexistente, ilegible o superior a 256 MiB.');
+        clearstatcache(true, $target);
+        $size = is_file($target) ? filesize($target) : false;
+        if ($size === false || $size < 1 || $size > self::MAX_ARCHIVE_BYTES || is_link($target)) {
+            @unlink($target);
+            throw new \RuntimeException('Paquete vacío, ilegible o superior a 256 MiB.');
         }
 
-        return $source;
+        return $target;
+    }
+
+    private function pathKey(string $path): string
+    {
+        // Match common case-insensitive filesystems, including macOS when intl is present.
+        if (class_exists(\Normalizer::class)) {
+            $path = \Normalizer::normalize($path, \Normalizer::FORM_C);
+            if ($path === false) {
+                throw new \RuntimeException('Nombre Unicode inválido en paquete.');
+            }
+        }
+
+        return function_exists('mb_strtolower') ? mb_strtolower($path, 'UTF-8') : strtolower($path);
     }
 
     private function extractZip(string $archive, string $dest): void
@@ -422,56 +531,106 @@ class AppUpdate extends Command
         if (! class_exists(\ZipArchive::class)) {
             throw new \RuntimeException('Se requiere la extensión PHP zip.');
         }
+        if (is_link($dest) || ! is_dir($dest)) {
+            throw new \RuntimeException('Directorio de extracción no válido.');
+        }
         $zip = new \ZipArchive;
-        if ($zip->open($archive) !== true) {
-            throw new \RuntimeException('Paquete ZIP inválido. No se admiten tar.gz en esta versión.');
+        if ($zip->open($archive, \ZipArchive::RDONLY | \ZipArchive::CHECKCONS) !== true) {
+            throw new \RuntimeException('Paquete ZIP inválido o inconsistente.');
         }
         try {
             $total = 0;
             $seen = [];
-            if ($zip->numFiles > 50000) {
-                throw new \RuntimeException('Demasiadas entradas en el ZIP.');
+            $nodes = [];
+            $pathBytes = 0;
+            $entries = [];
+            if ($zip->numFiles < 1 || $zip->numFiles > self::MAX_ENTRIES) {
+                throw new \RuntimeException('Número de entradas no admitido en ZIP.');
             }
+            // Validate the entire central directory before writing any entry.
             for ($i = 0; $i < $zip->numFiles; $i++) {
                 $stat = $zip->statIndex($i);
-                $name = $stat['name'];
-                $relative = rtrim($name, '/');
-                $this->validateRelativePath($relative);
-                if (isset($seen[$relative])) {
-                    throw new \RuntimeException('Ruta duplicada en ZIP: '.$relative);
+                if (! is_array($stat) || ! is_string($stat['name'] ?? null) || ! is_int($stat['size'] ?? null) || ! is_int($stat['crc'] ?? null)) {
+                    throw new \RuntimeException('Metadatos ZIP inválidos.');
                 }
-                $seen[$relative] = true;
+                $name = $stat['name'];
+                $directory = str_ends_with($name, '/');
+                $relative = $directory ? substr($name, 0, -1) : $name;
+                $this->validateRelativePath($relative);
+                $key = $this->pathKey($relative);
+                if (isset($seen[$key])) {
+                    throw new \RuntimeException('Ruta duplicada o ambigua en ZIP: '.$relative);
+                }
+                $seen[$key] = true;
                 $opsys = $attributes = 0;
-                $zip->getExternalAttributesIndex($i, $opsys, $attributes);
+                if (! $zip->getExternalAttributesIndex($i, $opsys, $attributes)) {
+                    throw new \RuntimeException('Atributos ZIP no disponibles.');
+                }
                 $mode = ($attributes >> 16) & 0170000;
-                if ($opsys === \ZipArchive::OPSYS_UNIX && ! in_array($mode, [0, 0040000, 0100000], true)) {
+                if ($opsys === \ZipArchive::OPSYS_UNIX && ! in_array($mode, [0, $directory ? 0040000 : 0100000], true)) {
                     throw new \RuntimeException('Enlace simbólico o archivo especial en ZIP: '.$relative);
                 }
+                if (($stat['encryption_method'] ?? 0) !== 0 || $stat['size'] < 0 || $stat['size'] > self::MAX_ENTRY_BYTES || ($directory && $stat['size'] !== 0)) {
+                    throw new \RuntimeException('Entrada ZIP cifrada, inválida o superior a 256 MiB.');
+                }
                 $total += $stat['size'];
-                if ($total > 2147483648) {
+                if ($total > self::MAX_EXPANDED_BYTES) {
                     throw new \RuntimeException('ZIP descomprimido superior a 2 GiB.');
                 }
-                $target = $dest.'/'.$relative;
-                if (str_ends_with($name, '/')) {
-                    $this->mkdir($target, 0700);
-
+                $prefix = '';
+                $parts = explode('/', $relative);
+                foreach ($parts as $j => $part) {
+                    $prefix .= ($j === 0 ? '' : '/').$part;
+                    $nodeKey = $this->pathKey($prefix);
+                    $isDir = $j < count($parts) - 1 || $directory;
+                    if (isset($nodes[$nodeKey]) && $nodes[$nodeKey] !== [$prefix, $isDir]) {
+                        throw new \RuntimeException('Conflicto de rutas o tipos en ZIP: '.$relative);
+                    }
+                    if (! isset($nodes[$nodeKey])) {
+                        $pathBytes += strlen($prefix) + strlen($nodeKey);
+                        if (count($nodes) >= self::MAX_PATH_NODES || $pathBytes > 8388608) {
+                            throw new \RuntimeException('Inventario de rutas ZIP demasiado complejo.');
+                        }
+                    }
+                    $nodes[$nodeKey] = [$prefix, $isDir];
+                }
+                $entries[] = [$name, $relative, $directory, $stat];
+            }
+            $free = disk_free_space($dest);
+            if ($free === false || $free < $total) {
+                throw new \RuntimeException('Espacio insuficiente para descomprimir el ZIP.');
+            }
+            foreach ($entries as [$name, $relative, $directory, $stat]) {
+                // Existing links or files cannot redirect an extraction.
+                $target = $dest;
+                $parts = explode('/', $relative);
+                foreach ($parts as $j => $part) {
+                    $target .= '/'.$part;
+                    $isDir = $j < count($parts) - 1 || $directory;
+                    if (is_link($target) || (file_exists($target) && (! $isDir || ! is_dir($target)))) {
+                        throw new \RuntimeException('Destino de extracción ocupado o enlazado.');
+                    }
+                    if ($isDir) {
+                        $this->mkdir($target, 0700);
+                    }
+                }
+                if ($directory) {
                     continue;
                 }
-                $this->mkdir(dirname($target), 0700);
                 $in = $zip->getStream($name);
-                $out = fopen($target, 'xb');
+                $out = $in ? @fopen($target, 'xb') : false;
                 if (! $in || ! $out) {
                     if (is_resource($in)) {
                         fclose($in);
                     }
-                    if (is_resource($out)) {
-                        fclose($out);
-                    }
                     throw new \RuntimeException('No se pudo extraer '.$relative);
                 }
                 try {
-                    if (stream_copy_to_stream($in, $out, $stat['size'] + 1) !== $stat['size']) {
+                    if (! chmod($target, 0600) || stream_copy_to_stream($in, $out, $stat['size'] + 1) !== $stat['size'] || ! fflush($out)) {
                         throw new \RuntimeException('Extracción incompleta: '.$relative);
+                    }
+                    if (hash_file('crc32b', $target) !== sprintf('%08x', $stat['crc'] & 0xffffffff)) {
+                        throw new \RuntimeException('CRC incorrecto en ZIP: '.$relative);
                     }
                 } finally {
                     fclose($in);
@@ -485,16 +644,21 @@ class AppUpdate extends Command
 
     private function validateRelativePath(string $relative): void
     {
-        if ($relative === '' || str_contains($relative, '\\') || preg_match('/[\x00-\x1f\x7f:]/', $relative) || preg_match('~(^|/)(\.{1,2})($|/)~', $relative) || str_starts_with($relative, '/') || str_contains($relative, '//')) {
+        if ($relative === '' || strlen($relative) > 1024 || preg_match('//u', $relative) !== 1 || str_contains($relative, '\\') || preg_match('/[\x00-\x1f\x7f:]/', $relative) || preg_match('~(^|/)(\.{1,2})($|/)~', $relative) || str_starts_with($relative, '/') || str_ends_with($relative, '/') || str_contains($relative, '//')) {
             throw new \RuntimeException('Ruta inválida en paquete.');
+        }
+        foreach (explode('/', $relative) as $part) {
+            if (strlen($part) > 255 || rtrim($part, ' .') !== $part) {
+                throw new \RuntimeException('Componente de ruta inválido en paquete.');
+            }
         }
     }
 
     private function sourceDirectory(string $tmp): string
     {
         $entries = array_values(array_filter(scandir($tmp), fn ($name) => ! in_array($name, ['.', '..', '__MACOSX', '.DS_Store'], true)));
-        $roots = ['app', 'bootstrap', 'config', 'database', 'lang', 'public', 'resources', 'routes', 'tests'];
-        if (count($entries) === 1 && is_dir($tmp.'/'.$entries[0]) && ! in_array($entries[0], $roots, true)) {
+        $roots = ['app', 'bootstrap', 'config', 'database', 'lang', 'public', 'resources', 'routes', 'tests', 'storage', 'vendor', 'node_modules', '.git', '__macosx'];
+        if (count($entries) === 1 && is_dir($tmp.'/'.$entries[0]) && ! in_array($this->pathKey($entries[0]), $roots, true) && ! str_starts_with($entries[0], '.')) {
             return $tmp.'/'.$entries[0];
         }
 
@@ -504,15 +668,16 @@ class AppUpdate extends Command
     private function allowed(string $relative): bool
     {
         $parts = explode('/', $relative);
-        foreach ($parts as $part) {
-            if ($part === '.git' || $part === '.DS_Store' || $part === 'auth.json' || str_starts_with($part, '.env') || preg_match('/\.(sqlite[0-9]?|sqlite-wal|sqlite-shm|sql|log|bak)$/i', $part)) {
+        foreach (explode('/', $this->pathKey($relative)) as $part) {
+            if ($part === '.git' || $part === '.ds_store' || $part === 'auth.json' || str_starts_with($part, '.env') || preg_match('/\.(sqlite[0-9]?|sqlite-wal|sqlite-shm|sql|log|bak)$/i', $part)) {
                 return false;
             }
         }
         if (in_array($relative, ['artisan', 'composer.json', 'composer.lock', 'package.json', 'package-lock.json', 'vite.config.js', 'phpunit.xml', 'pint.json'], true)) {
             return true;
         }
-        if (str_starts_with($relative, 'bootstrap/cache/') || str_starts_with($relative, 'public/storage/') || $relative === 'public/storage' || $relative === 'public/hot' || ($relative === 'public/.htaccess' && is_file($this->base.'/public/.htaccess'))) {
+        $key = $this->pathKey($relative);
+        if (str_starts_with($key, 'bootstrap/cache/') || $key === 'bootstrap/cache' || str_starts_with($key, 'public/storage/') || $key === 'public/storage' || $key === 'public/hot' || ($key === 'public/.htaccess' && ($relative !== 'public/.htaccess' || is_file($this->base.'/public/.htaccess')))) {
             return false;
         }
         if ($parts[0] === 'database') {
@@ -552,6 +717,29 @@ class AppUpdate extends Command
         $path = $this->base;
         $parts = explode('/', $relative);
         foreach ($parts as $i => $part) {
+            if (is_dir($path)) {
+                $names = scandir($path);
+                if ($names === false) {
+                    throw new \RuntimeException('No se pudo comprobar el directorio de destino.');
+                }
+                $matched = in_array($part, $names, true);
+                foreach ($names as $existing) {
+                    if ($existing === $part || $existing === '.' || $existing === '..') {
+                        continue;
+                    }
+                    if ($this->pathKey($existing) === $this->pathKey($part)) {
+                        // macOS may expose the same spelling in decomposed form.
+                        if (class_exists(\Normalizer::class) && \Normalizer::normalize($existing) === \Normalizer::normalize($part) && file_exists($path.'/'.$part)) {
+                            $matched = true;
+                            continue;
+                        }
+                        throw new \RuntimeException('Destino con nombre ambiguo: '.$relative);
+                    }
+                }
+                if (! $matched && (file_exists($path.'/'.$part) || is_link($path.'/'.$part))) {
+                    throw new \RuntimeException('Destino con nombre ambiguo: '.$relative);
+                }
+            }
             $path .= '/'.$part;
             if (is_link($path)) {
                 throw new \RuntimeException('Destino con enlace simbólico: '.$relative);
@@ -669,6 +857,20 @@ class AppUpdate extends Command
         $data = json_encode(['files' => $this->journal, 'directories' => $this->createdDirectories, 'generated_before' => $this->generatedBefore, 'modes' => $this->originalModes, 'vendor_backed_up' => $this->vendorBackedUp, 'vendor_installing' => $this->vendorInstalling, 'migration_started' => $migrationStarted], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR);
         if (file_put_contents($this->run.'/journal.json.tmp', $data, LOCK_EX) === false || ! rename($this->run.'/journal.json.tmp', $this->run.'/journal.json')) {
             throw new \RuntimeException('No se pudo guardar el registro de recuperación.');
+        }
+    }
+
+    /** The detached web launcher uses 0077 for private recovery files.
+     * Installation directories and Composer-published public assets need normal
+     * read/traverse permissions. Restore the inherited mask even on failure.
+     */
+    private function withInstallationMask(callable $operation): void
+    {
+        $previous = umask(0022);
+        try {
+            $operation();
+        } finally {
+            umask($previous);
         }
     }
 
@@ -821,6 +1023,10 @@ CODE;
             return null;
         }
 
+        if (in_array($driver, ['mysql', 'mariadb'], true)) {
+            return (new DatabaseNativeConnection($this->environment['PATH']))->dumpBinary();
+        }
+
         return DatabaseBackupBinary::resolve($driver, $this->environment['PATH'], [
             'mysql' => config('updates.mysqldump_binary'),
             'pgsql' => config('updates.pg_dump_binary'),
@@ -848,24 +1054,18 @@ CODE;
             return;
         }
         $environment = $this->environment;
+        $target = null;
         if (in_array($driver, ['mysql', 'mariadb'], true)) {
             if ($binary === null) {
                 throw new \RuntimeException('Falta la herramienta de respaldo.');
             }
-            $command = [$binary, '--single-transaction', '--quick', '--skip-lock-tables', '--user='.(string) $cfg['username']];
-            // MySQL 8 may require PROCESS privileges to dump tablespaces.
-            if (basename($binary) === 'mysqldump') {
-                $command[] = '--no-tablespaces';
+            // Same verified target, transport and vendor-aware flags as manual backups.
+            $target = new DatabaseNativeConnection($this->environment['PATH']);
+            if ($target->dumpBinary() !== $binary) {
+                throw new \RuntimeException('La herramienta de respaldo cambió durante la actualización.');
             }
-            if (! empty($cfg['unix_socket'])) {
-                $command[] = '--socket='.$cfg['unix_socket'];
-            } else {
-                $command[] = '--host='.($cfg['host'] ?? '127.0.0.1');
-                $command[] = '--port='.($cfg['port'] ?? 3306);
-            }
-            $command[] = '--';
-            $command[] = $cfg['database'];
-            $environment['MYSQL_PWD'] = (string) ($cfg['password'] ?? '');
+            $target->assertClientTarget();
+            $command = $target->dumpCommand();
         } elseif ($driver === 'pgsql') {
             if ($binary === null) {
                 throw new \RuntimeException('Falta la herramienta de respaldo.');
@@ -883,7 +1083,7 @@ CODE;
         }
         chmod($path, 0600);
         try {
-            $p = new Process($command, $this->base, $environment);
+            $p = $target !== null ? $target->process($command, 3000) : new Process($command, $this->base, $environment);
             $p->setTimeout(3000);
             $p->run(function ($type, $buffer) use ($fp) {
                 if ($type === Process::OUT && fwrite($fp, $buffer) !== strlen($buffer)) {
@@ -903,7 +1103,7 @@ CODE;
             unlink($path);
             throw new \RuntimeException('La copia de BD está vacía.');
         }
-        $log('Copia de base de datos creada correctamente ('.$driver.').');
+        $log('Copia de base de datos creada correctamente ('.($target?->engine ?? $driver).').');
     }
 
     private function mkdir(string $path, int $mode = 0755): void

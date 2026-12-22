@@ -181,7 +181,7 @@ describe('LabelPdfGenerator', function () {
 
 describe('LabelPrintController', function () {
     beforeEach(function () {
-        $this->actingAs(User::factory()->create());
+        $this->actingAs(User::factory()->create(['is_admin' => true]));
         $this->template = LabelTemplate::factory()->create(makeTemplate()->toArray());
     });
 

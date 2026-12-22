@@ -9,10 +9,17 @@ final class ExternalSqlDumpReader
 
     private const MAX_STATEMENT = 16777216;
 
+    // MariaDB 12.3 native complete INSERT dumps may name these generated
+    // columns. They are never part of the portable row or trusted as data.
+    private const MARIA_HELPERS = [
+        'quotas' => ['_uq_active_period'],
+        'transactions' => ['_uq_manual_receipt', '_uq_automatic_root', '_uq_automatic_child'],
+    ];
+
     private int $lineNumber = 0;
 
     /** @param resource $input  The signed SQL, opened and verified by the caller. */
-    public function read($input, array $columns, callable $row): array
+    public function read($input, array $columns, callable $row, ?string $sourceEngine = null): array
     {
         $this->lineNumber = 0;
         if (! rewind($input)) {
@@ -88,7 +95,7 @@ final class ExternalSqlDumpReader
                 $this->lineNumber++;
                 $line .= "\n".rtrim($more, "\r\n\t ");
             }
-            foreach ($this->insert($line, $table, $columns[$table]) as $values) {
+            foreach ($this->insert($line, $table, $columns[$table], $sourceEngine) as $values) {
                 if (++$total > 1000000) {
                     throw new BackupSafetyException('La copia supera el límite inicial de un millón de filas.');
                 }
@@ -104,7 +111,7 @@ final class ExternalSqlDumpReader
         return ['counts' => $counts, 'sequences' => $sequences];
     }
 
-    private function insert(string $sql, string $table, array $schema): \Generator
+    private function insert(string $sql, string $table, array $schema, ?string $sourceEngine): \Generator
     {
         if (! preg_match('/\AINSERT INTO `'.preg_quote($table, '/').'`\s*\(\s*(`(?:[a-z_][a-z0-9_]*)`(?:\s*,\s*`[a-z_][a-z0-9_]*`)*)\s*\)\s+VALUES\s*/i', $sql, $m)) {
             $this->invalid();
@@ -115,24 +122,46 @@ final class ExternalSqlDumpReader
         sort($sorted, SORT_STRING);
         $expected = array_keys($schema);
         sort($expected, SORT_STRING);
+        $helpers = [];
         if ($sorted !== $expected) {
-            $this->invalid();
+            // Source engine comes from the signed, verified external manifest,
+            // never from SQL comments or the destination connection.
+            $helpers = $sourceEngine === 'MariaDB' ? (self::MARIA_HELPERS[$table] ?? []) : [];
+            $expanded = [...$expected, ...$helpers];
+            sort($expanded, SORT_STRING);
+            if ($helpers === [] || $sorted !== $expanded || array_intersect($expected, $helpers) !== []) {
+                $this->invalid();
+            }
         }
         $offset = strlen($m[0]);
         do {
             $this->expect($sql, $offset, '(');
             $values = [];
+            $derived = [];
             foreach ($names as $i => $name) {
                 if ($i > 0) {
                     $this->expect($sql, $offset, ',');
                 }
                 $value = $this->value($sql, $offset);
+                if (in_array($name, $helpers, true)) {
+                    $derived[$name] = $value;
+                    continue;
+                }
                 if ($value === null && ! $schema[$name]['nullable']) {
                     $this->invalid();
                 }
                 $values[$name] = $value;
             }
             $this->expect($sql, $offset, ')');
+            // Only literal values in the known domains are accepted; the
+            // destination recomputes every rule using its own SQL semantics.
+            foreach ($derived as $name => $value) {
+                if ($value !== null && ($name === '_uq_manual_receipt'
+                    ? (! isset($values['receipt_number']) || $value !== $values['receipt_number'])
+                    : $value !== '1')) {
+                    $this->invalid();
+                }
+            }
             ksort($values, SORT_STRING);
             yield $values;
             $this->spaces($sql, $offset);

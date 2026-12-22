@@ -18,6 +18,7 @@ use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\ValidationException;
+use App\Services\AssociationClock;
 
 class EditQuota extends EditRecord
 {
@@ -42,12 +43,28 @@ class EditQuota extends EditRecord
                 ->label('Pagar')
                 ->icon('heroicon-o-check-circle')
                 ->color('success')
-                ->visible(fn (): bool => $this->record->status !== QuotaStatus::Pagada)
+                ->visible(fn (): bool => in_array(
+                    $this->record->status,
+                    [
+                        QuotaStatus::Pendiente,
+                        QuotaStatus::Vencida,
+                    ],
+                    true
+                ))
                 ->schema([
                     Select::make('payment_method')
                         ->label('Método de pago')
                         ->options(fn (): array => Association::paymentMethodOptions())
-                        ->default(fn (): ?string => Association::defaultPaymentMethod())
+                        ->default(function (): ?string {
+                            $method = $this->record->payment_method;
+                            return filled($method)
+                                && array_key_exists(
+                                    $method,
+                                    Association::paymentMethodOptions()
+                                )
+                                ? $method
+                                : Association::defaultPaymentMethod();
+                        })
                         ->native(false)
                         ->required(),
                     Textarea::make('notes')
@@ -86,7 +103,6 @@ class EditQuota extends EditRecord
                     && $this->record->canBeCancelled())
                 ->requiresConfirmation()
                 ->action(function (): void {
-                    $wasPaid = $this->record->status === QuotaStatus::Pagada;
 
                     $this->record->update([
                         'status' => QuotaStatus::Cancelada,
@@ -98,7 +114,7 @@ class EditQuota extends EditRecord
                         ->success()
                         ->title('Cuota cancelada');
 
-                    if ($wasPaid) {
+                    if ($this->record->canPrintRefundReceipt()) {
                         $notification->actions([
                             Action::make('printRefund')
                                 ->label('Imprimir nota de devolución')
@@ -122,7 +138,16 @@ class EditQuota extends EditRecord
         if (! $record instanceof Quota) {
             return parent::handleRecordUpdate($record, $data);
         }
+        if (in_array($record->status, [
+            QuotaStatus::Pagada,
+            QuotaStatus::Cancelada,
+        ], true)) {
+            $record->update([
+                'notes' => $data['notes'] ?? $record->notes,
+            ]);
 
+            return $record;
+        }
         $status = $data['status'] ?? null;
 
         if ($status instanceof QuotaStatus) {
@@ -130,29 +155,53 @@ class EditQuota extends EditRecord
         }
 
         $data['status'] = is_string($status) ? $status : QuotaStatus::Pendiente->value;
+        $data['member_id'] = $record->member_id;
         $quotaType = $this->resolveQuotaType($data, $record);
 
         $member = Member::query()->find($data['member_id'] ?? null);
 
         if ($member) {
-            $paymentMethodId = $member->payment_method_id;
-            $data['payment_method'] = $paymentMethodId instanceof \BackedEnum
-                ? $paymentMethodId->value
-                : (filled($paymentMethodId) ? (string) $paymentMethodId : null);
-            $dates = QuotaPeriodService::forMember($member, $quotaType);
+            $data['payment_method'] = filled(
+                $data['payment_method'] ?? null
+            )
+                ? (string) $data['payment_method']
+                : null;
+            if ((int) $quotaType->id !== (int) $record->quota_type_id) {
+                $dates = QuotaPeriodService::forMember($member, $quotaType);
 
-            if (! filled($data['period_start'] ?? null) || ! filled($data['period_end'] ?? null)) {
                 $data['period_start'] = $dates['period_start'];
                 $data['period_end'] = $dates['period_end'];
+                $data['due_date'] = $dates['due_date'];
+            } else {
+                $data['period_start'] = $record->period_start->toDateString();
+                $data['period_end'] = $record->period_end->toDateString();
+                $data['due_date'] = $record->due_date?->toDateString();
             }
 
-            $data['due_date'] = $data['due_date'] ?? $dates['due_date'];
-
-            if (! filled($data['amount'] ?? null) && QuotaPeriodService::defaultAmount($quotaType) !== null) {
+            if ((int) $quotaType->id !== (int) $record->quota_type_id) {
                 $data['amount'] = QuotaPeriodService::defaultAmount($quotaType);
+
+                if ($data['amount'] === null) {
+                    throw ValidationException::withMessages([
+                        'quota_type_id' => 'El tipo de cuota no tiene un importe configurado.',
+                    ]);
+                }
+            } else {
+                unset($data['amount']);
             }
         }
-
+        if (
+            filled($data['payment_method'] ?? null)
+            && ! array_key_exists(
+                $data['payment_method'],
+                Association::paymentMethodOptions()
+            )
+        ) {
+            throw ValidationException::withMessages([
+                'data.payment_method' =>
+                    'El método de pago seleccionado no está habilitado.',
+            ]);
+        }
         $this->ensureUniquePeriod($record, $data);
 
         $wantsPaid = $data['status'] === QuotaStatus::Pagada->value;
@@ -161,7 +210,7 @@ class EditQuota extends EditRecord
         if ($wantsPaid && ! $isAlreadyPaid) {
             if (! filled($data['payment_method'] ?? null)) {
                 throw ValidationException::withMessages([
-                    'member_id' => 'El socio no tiene método de pago configurado para registrar la cuota como pagada.',
+                    'data.payment_method' => 'Selecciona un método de pago para registrar el cobro.',
                 ]);
             }
 
@@ -170,7 +219,7 @@ class EditQuota extends EditRecord
             $data['status'] = QuotaStatus::Pendiente->value;
             $data['paid_at'] = null;
             $data['receipt_number'] = null;
-            $data['due_date'] = $data['due_date'] ?? now()->toDateString();
+            $data['due_date'] = $data['due_date'] ?? AssociationClock::today();
         }
 
         $record->update($data);

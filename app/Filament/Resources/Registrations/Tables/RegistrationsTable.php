@@ -19,18 +19,13 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use App\Filament\Resources\Registrations\RegistrationResource;
 
 class RegistrationsTable
 {
     public static function configure(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn (Builder $query): Builder => $query
-                ->whereIn('status', [
-                    RegistrationStatus::Pendiente->value,
-                    RegistrationStatus::Confirmada->value,
-                ])
-                ->whereHas('event', fn (Builder $q): Builder => $q->where('status', '!=', EventStatus::Finalizado->value)))
             ->columns([
                 TextColumn::make('registration_number')
                     ->label('Nº inscripción')
@@ -94,12 +89,41 @@ class RegistrationsTable
                     ->sortable(),
             ])
             ->filters([
+
                 SelectFilter::make('status')
                     ->label('Estado')
                     ->options([
-                        RegistrationStatus::Pendiente->value => RegistrationStatus::Pendiente->getLabel(),
-                        RegistrationStatus::Confirmada->value => RegistrationStatus::Confirmada->getLabel(),
-                    ]),
+                        'active' => 'Activas',
+                        RegistrationStatus::Pendiente->value => 'Pendientes',
+                        RegistrationStatus::Confirmada->value => 'Confirmadas',
+                        RegistrationStatus::Cancelada->value => 'Canceladas',
+                        'all' => 'Todas',
+                    ])
+                    ->default('active')
+                    ->selectablePlaceholder(false)
+                    ->query(function (Builder $query, array $data): Builder {
+                        $status = $data['value'] ?? 'active';
+
+                        return match ($status) {
+                            'all' => $query,
+
+                            'active' => $query
+                                ->whereIn('status', [
+                                    RegistrationStatus::Pendiente->value,
+                                    RegistrationStatus::Confirmada->value,
+                                ])
+                                ->whereHas('event', fn (Builder $q): Builder =>
+                                    $q->where(
+                                        'status',
+                                        '!=',
+                                        EventStatus::Finalizado->value
+                                    )
+                                ),
+
+                            default => $query->where('status', $status),
+                        };
+                    }),
+
                 SelectFilter::make('event_id')
                     ->label('Evento')
                     ->relationship('event', 'name'),
@@ -110,7 +134,7 @@ class RegistrationsTable
                         ->label('Confirmar')
                         ->icon('heroicon-o-check-circle')
                         ->color('success')
-                        ->visible(fn (Registration $record): bool => $record->status === RegistrationStatus::Pendiente)
+                        ->visible(fn (Registration $record): bool => RegistrationResource::canEdit($record) && $record->status === RegistrationStatus::Pendiente)
                         ->schema([
                             Select::make('payment_method')
                                 ->label('Método de pago')
@@ -123,6 +147,7 @@ class RegistrationsTable
                                 ->rows(3),
                         ])
                         ->action(function (Registration $record, array $data): void {
+                            abort_unless(RegistrationResource::canEdit($record), 403);
                             $paymentMethod = $data['payment_method'] instanceof PaymentMethod
                                 ? $data['payment_method']->value
                                 : (string) $data['payment_method'];
@@ -148,11 +173,10 @@ class RegistrationsTable
                         ->label('Cancelar')
                         ->icon('heroicon-o-x-circle')
                         ->color('danger')
-                        ->visible(fn (Registration $record): bool => $record->status !== RegistrationStatus::Cancelada)
+                        ->visible(fn (Registration $record): bool => RegistrationResource::canEdit($record) && $record->status !== RegistrationStatus::Cancelada)
                         ->requiresConfirmation()
                         ->action(function (Registration $record): void {
-                            $wasConfirmed = $record->status === RegistrationStatus::Confirmada;
-
+                            abort_unless(RegistrationResource::canEdit($record), 403);
                             $record->update([
                                 'status' => RegistrationStatus::Cancelada,
                             ]);
@@ -161,7 +185,7 @@ class RegistrationsTable
                                 ->success()
                                 ->title('Inscripción cancelada');
 
-                            if ($wasConfirmed) {
+                            if ($record->canPrintRefundReceipt()) {
                                 $notification->actions([
                                     Action::make('printRefund')
                                         ->label('Imprimir nota de devolución')
@@ -185,7 +209,7 @@ class RegistrationsTable
                         ->label('Nota de devolución')
                         ->icon('heroicon-o-arrow-uturn-left')
                         ->color('warning')
-                        ->visible(fn (Registration $record): bool => $record->status === RegistrationStatus::Cancelada)
+                        ->visible(fn (Registration $record): bool => $record->canPrintRefundReceipt())
                         ->url(fn (Registration $record) => route('registrations.receipt.show', [
                             'registration' => $record->id,
                             'type' => 'refund',
@@ -195,6 +219,7 @@ class RegistrationsTable
                         ->label('Recibo completo')
                         ->icon('heroicon-o-document-duplicate')
                         ->color('gray')
+                        ->visible(fn (Registration $record): bool => $record->canPrintReceipt())
                         ->url(fn (Registration $record) => route('registrations.receipt.show', [
                             'registration' => $record->id,
                             'type' => 'full',
@@ -204,6 +229,7 @@ class RegistrationsTable
                         ->label('Recibo de asociación')
                         ->icon('heroicon-o-building-office-2')
                         ->color('gray')
+                        ->visible(fn (Registration $record): bool => $record->canPrintReceipt())
                         ->url(fn (Registration $record) => route('registrations.receipt.show', [
                             'registration' => $record->id,
                             'type' => 'association',
@@ -213,6 +239,7 @@ class RegistrationsTable
                         ->label('Recibo de socio')
                         ->icon('heroicon-o-user')
                         ->color('gray')
+                        ->visible(fn (Registration $record): bool => $record->canPrintReceipt())
                         ->url(fn (Registration $record) => route('registrations.receipt.show', [
                             'registration' => $record->id,
                             'type' => 'member',

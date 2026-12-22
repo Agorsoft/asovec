@@ -30,6 +30,7 @@ use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\HtmlString;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use App\Services\AssociationClock;
 
 class QuotasTable
 {
@@ -349,11 +350,6 @@ class QuotasTable
                     ->button()
                     ->visible(fn (): bool => (bool) Association::query()->value('use_email')),
             ])
-            ->modifyQueryUsing(fn (Builder $query): Builder => $query->whereIn('status', [
-                QuotaStatus::Pendiente->value,
-                QuotaStatus::Pagada->value,
-                QuotaStatus::Vencida->value,
-            ]))
             ->columns([
                 TextColumn::make('member.member_number')
                     ->label('Nº socio')
@@ -417,10 +413,30 @@ class QuotasTable
                 SelectFilter::make('status')
                     ->label('Estado')
                     ->options([
-                        QuotaStatus::Pendiente->value => QuotaStatus::Pendiente->Label(),
-                        QuotaStatus::Pagada->value => QuotaStatus::Pagada->Label(),
-                        QuotaStatus::Vencida->value => QuotaStatus::Vencida->Label(),
-                    ]),
+                        QuotaStatus::Pendiente->value => QuotaStatus::Pendiente->label(),
+                        QuotaStatus::Pagada->value => QuotaStatus::Pagada->label(),
+                        QuotaStatus::Vencida->value => QuotaStatus::Vencida->label(),
+                        QuotaStatus::Cancelada->value => QuotaStatus::Cancelada->label(),
+                        'todas' => 'Todas las cuotas',
+                    ])
+                    ->placeholder('Cuotas no canceladas')
+                    ->query(function (Builder $query, array $data): Builder {
+                        $status = $data['value'] ?? null;
+
+                        if ($status === 'todas') {
+                            return $query;
+                        }
+
+                        if (filled($status)) {
+                            return $query->where('status', $status);
+                        }
+
+                        return $query->whereIn('status', [
+                            QuotaStatus::Pendiente->value,
+                            QuotaStatus::Pagada->value,
+                            QuotaStatus::Vencida->value,
+                        ]);
+                    }),
                 SelectFilter::make('quota_type_id')
                     ->label('Tipo de cuota')
                     ->relationship('quotaType', 'name'),
@@ -431,12 +447,28 @@ class QuotasTable
                         ->label('Pagar')
                         ->icon('heroicon-o-check-circle')
                         ->color('success')
-                        ->visible(fn (Quota $record): bool => $record->status !== QuotaStatus::Pagada)
+                        ->visible(fn (Quota $record): bool => in_array(
+                            $record->status,
+                            [
+                                QuotaStatus::Pendiente,
+                                QuotaStatus::Vencida,
+                            ],
+                            true
+                        ))
                         ->schema([
                             Select::make('payment_method')
                                 ->label('Método de pago')
                                 ->options(fn (): array => Association::paymentMethodOptions())
-                                ->default(fn (): ?string => Association::defaultPaymentMethod())
+                                ->default(function (Quota $record): ?string {
+                                    $method = $record->payment_method;
+                                    return filled($method)
+                                        && array_key_exists(
+                                            $method,
+                                            Association::paymentMethodOptions()
+                                        )
+                                        ? $method
+                                        : Association::defaultPaymentMethod();
+                                })
                                 ->native(false)
                                 ->required(),
                             Textarea::make('notes')
@@ -472,7 +504,6 @@ class QuotasTable
                         ->visible(fn (Quota $record): bool => $record->status !== QuotaStatus::Cancelada)
                         ->requiresConfirmation()
                         ->action(function (Quota $record): void {
-                            $wasPaid = $record->status === QuotaStatus::Pagada;
 
                             $record->update([
                                 'status' => QuotaStatus::Cancelada,
@@ -482,7 +513,7 @@ class QuotasTable
                                 ->success()
                                 ->title('Cuota cancelada');
 
-                            if ($wasPaid) {
+                            if ($record->canPrintRefundReceipt()) {
                                 $notification->actions([
                                     Action::make('printRefund')
                                         ->label('Imprimir nota de devolución')
@@ -506,7 +537,7 @@ class QuotasTable
                         ->label('Nota de devolución')
                         ->icon('heroicon-o-arrow-uturn-left')
                         ->color('warning')
-                        ->visible(fn (Quota $record): bool => $record->status === QuotaStatus::Cancelada)
+                        ->visible(fn (Quota $record): bool => $record->canPrintRefundReceipt())
                         ->url(fn (Quota $record) => route('quotas.receipt.show', [
                             'quota' => $record->id,
                             'type' => 'refund',
@@ -516,7 +547,7 @@ class QuotasTable
                         ->label('Recibo completo')
                         ->icon('heroicon-o-document-duplicate')
                         ->color('gray')
-                        ->visible(fn (Quota $record): bool => ! in_array($record->status, [QuotaStatus::Cancelada, QuotaStatus::Pendiente], true))
+                        ->visible(fn (Quota $record): bool => $record->canPrintReceipt())
                         ->url(fn (Quota $record) => route('quotas.receipt.show', [
                             'quota' => $record->id,
                             'type' => 'full',
@@ -526,7 +557,7 @@ class QuotasTable
                         ->label('Recibo de asociación')
                         ->icon('heroicon-o-building-office-2')
                         ->color('gray')
-                        ->visible(fn (Quota $record): bool => ! in_array($record->status, [QuotaStatus::Cancelada, QuotaStatus::Pendiente], true))
+                        ->visible(fn (Quota $record): bool => $record->canPrintReceipt())
                         ->url(fn (Quota $record) => route('quotas.receipt.show', [
                             'quota' => $record->id,
                             'type' => 'association',
@@ -536,7 +567,7 @@ class QuotasTable
                         ->label('Recibo de socio')
                         ->icon('heroicon-o-user')
                         ->color('gray')
-                        ->visible(fn (Quota $record): bool => ! in_array($record->status, [QuotaStatus::Cancelada, QuotaStatus::Pendiente], true))
+                        ->visible(fn (Quota $record): bool => $record->canPrintReceipt())
                         ->url(fn (Quota $record) => route('quotas.receipt.show', [
                             'quota' => $record->id,
                             'type' => 'member',
@@ -546,7 +577,7 @@ class QuotasTable
                         ->label('Aviso de cuota')
                         ->icon('heroicon-o-bell-alert')
                         ->color('warning')
-                        ->visible(fn (Quota $record): bool => in_array($record->status, [QuotaStatus::Pendiente, QuotaStatus::Vencida], true))
+                        ->visible(fn (Quota $record): bool => $record->canPrintPendingNotice())
                         ->url(fn (Quota $record): string => route('quotas.receipt.show', [
                             'quota' => $record->id,
                             'type' => 'pending_notice',
@@ -596,7 +627,7 @@ class QuotasTable
                             $memberName = $record->member?->full_name ?? '-';
 
                             if (in_array($record->status, [QuotaStatus::Pendiente, QuotaStatus::Vencida], true)) {
-                                $noticeDate = now()->format('d/m/Y');
+                                $noticeDate = AssociationClock::now()->format('d/m/Y');
                                 $pdfBytes = $pdfService->renderView('documents.quotas.QuotaPendingNoticeA5', [
                                     'quota' => $record,
                                     'association' => $association,
@@ -669,7 +700,7 @@ class QuotasTable
         }
 
         $pdfService = app(PdfService::class);
-        $noticeDate = now()->format('d/m/Y');
+        $noticeDate = AssociationClock::now()->format('d/m/Y');
         $sent = 0;
         $errors = 0;
 

@@ -191,11 +191,11 @@ namespace App\Services {
 
         public function stageMetadata($name, $target, $owner = null): array
         {
-            if ($owner !== null && $owner !== 'test-admin') {
+            if ($owner !== null && $owner !== ($GLOBALS['stage_owner'] ?? 'test-admin')) {
                 throw new BackupSafetyException('wrong owner');
             }
 
-            return [];
+            return ['owner' => $GLOBALS['stage_owner'] ?? 'test-admin'];
         }
 
         public function check($name): void
@@ -209,7 +209,7 @@ namespace App\Services {
         {
             $this->check($name);
 
-            return [[], [tmpfile()], []];
+            return [['owner' => $GLOBALS['stage_owner'] ?? 'test-admin'], [tmpfile()], []];
         }
 
         public function apply($stage, $input, $schema, $direct = false): void
@@ -288,6 +288,7 @@ namespace {
         public object $attributes;
 
         public bool $direct = false;
+        public string $route = 'asovec/sql/restaurar';
 
         public function __construct()
         {
@@ -317,9 +318,9 @@ namespace {
             return $this->direct && $method === 'POST';
         }
 
-        public function is($path)
+        public function is(...$paths)
         {
-            return $this->direct && $path === 'asovec/sql/restaurar';
+            return $this->direct && in_array($this->route, $paths, true);
         }
     }
     function request()
@@ -663,6 +664,39 @@ namespace {
         $web->release('LIBERAR isolated_test');
         check($GLOBALS['state'] === 'direct recovery prior' && ! $b->hasPendingRestore() && ! $gate::active() && $GLOBALS['down'], 'direct interruption can use existing explicit CLI recovery');
         $GLOBALS['down'] = false;
+        // A web ZIP stage must not be usable from the SQL route; publication runs under
+        // the same native journal as the SQL mutation, with the exclusive HTTP fence.
+        $GLOBALS['portable_fail'] = false;
+        $GLOBALS['stage_owner'] = 'zip-web:test-admin';
+        $directLock = $gate::lock('http', LOCK_EX);
+        request()->direct = true;
+        request()->attributes->set($gate::DIRECT_LOCK_ATTRIBUTE, $directLock);
+        $publish = function () use ($b, $gate): void {
+            check($b->hasPendingRestore() && $gate::active() && $gate::lock('http', LOCK_SH) === null && $GLOBALS['down'], 'ZIP publication inside preventive journal and exclusive fence');
+            $GLOBALS['zip_published'] = true;
+        };
+        try {
+            $attempt = bin2hex(random_bytes(16));
+            reject(fn () => $web->runDirect($stage, 'RESTAURAR isolated_test', 'zip-web:test-admin', $attempt, $endSession, $publish), 'SQL route cannot publish ZIP assets');
+            reject(fn () => $web->runDirect($stage, 'RESTAURAR isolated_test', 'test-admin', $attempt, $endSession), 'SQL route cannot use ZIP stage owner');
+            request()->route = 'asovec/zip/restaurar';
+            reject(fn () => $web->runDirect($stage, 'RESTAURAR isolated_test', 'zip-web:test-admin', $attempt, $endSession), 'ZIP route requires publication callback');
+            $GLOBALS['state'] = 'ZIP prior';
+            $GLOBALS['direct_status_token'] = $web::directCapability('asovec-sql-import-'.$attempt, 'zip-web:test-admin', $attempt);
+            $token = $web->runDirect($stage, 'RESTAURAR isolated_test', 'zip-web:test-admin', $attempt, $endSession, $publish);
+            check($token === $GLOBALS['direct_status_token'] && $web::status($token)['phase'] === 'restored' && $GLOBALS['zip_published'] && $GLOBALS['state'] === 'portable data' && ! $b->hasPendingRestore() && ! $gate::active(), 'ZIP direct import publishes assets and keeps precomputed status');
+            reject(fn () => $web->runDirect('asovec-sql-import-'.bin2hex(random_bytes(16)), 'RESTAURAR isolated_test', 'zip-web:test-admin', $attempt, $endSession, $publish), 'ZIP attempt replay rejected even with a different stage name');
+            $attempt = bin2hex(random_bytes(16));
+            $GLOBALS['state'] = 'ZIP prior before publication failure';
+            $GLOBALS['direct_status_token'] = $web::directCapability('asovec-sql-import-'.$attempt, 'zip-web:test-admin', $attempt);
+            $token = $web->runDirect($stage, 'RESTAURAR isolated_test', 'zip-web:test-admin', $attempt, $endSession, function () { throw new BackupSafetyException('simulated file publication failure'); });
+            check($web::status($token)['phase'] === 'rolled_back' && $GLOBALS['state'] === 'ZIP prior before publication failure' && ! $b->hasPendingRestore() && ! $gate::active(), 'ZIP publication failure recovers preventive SQL');
+        } finally {
+            unset($GLOBALS['stage_owner']);
+            request()->direct = false;
+            request()->route = 'asovec/sql/restaurar';
+            $gate::unlock($directLock);
+        }
         check($GLOBALS['detachedLaunches'] === $initialLaunches, 'all direct paths avoided detached launcher');
     } finally {
         $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($GLOBALS['storage'], FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST);

@@ -10,10 +10,12 @@ use App\Models\Event;
 use App\Models\Member;
 use App\Models\Registration;
 use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Facades\Validator;
 
 class DirectSaleService
 {
     public const QUANTITIES = ['member_quantity', 'companion_quantity', 'non_member_quantity'];
+    private const MAX_CENTS = 9999999999;
 
     public static function eligible(?Member $member): bool
     {
@@ -57,19 +59,94 @@ class DirectSaleService
         ];
     }
 
+
     public static function pricing(Event $event, int $member, int $companion, int $nonMember): array
     {
-        $base = (int) round((float) $event->base_price * 100);
-        $companionExtra = (int) round((float) $event->companion_surcharge * 100);
-        $nonMemberExtra = (int) round((float) $event->non_member_surcharge * 100);
+        $invalid = static function (): never {
+            throw ValidationException::withMessages([
+                'amount' => 'El importe de la venta no es válido.',
+            ]);
+        };
 
-        $memberDiscount = (int) round((float) $event->member_discount * 100);
-        $companionDiscount = (int) round((float) $event->companion_discount * 100);
+        foreach ([$member, $companion, $nonMember] as $quantity) {
+            if ($quantity < 0 || $quantity > 2147483647) {
+                $invalid();
+            }
+        }
+
+        $attributes = $event->getAttributes();
+
+        $fields = [
+            'base_price',
+            'companion_surcharge',
+            'non_member_surcharge',
+            'member_discount',
+            'companion_discount',
+        ];
+
+        $values = [];
+        $rules = [];
+
+        foreach ($fields as $field) {
+            $values[$field] = array_key_exists($field, $attributes)
+                ? $attributes[$field]
+                : '0.00';
+
+            $rules[$field] = [
+                'required',
+                'numeric',
+                'decimal:0,2',
+                'min:0',
+                'max:99999999.99',
+            ];
+        }
+
+        Validator::make($values, $rules)->validate();
+
+        $cents = static fn ($value): int =>
+            (int) round((float) $value * 100);
+
+        $base = $cents($values['base_price']);
+        $companionExtra = $cents($values['companion_surcharge']);
+        $nonMemberExtra = $cents($values['non_member_surcharge']);
+        $memberDiscount = $cents($values['member_discount']);
+        $companionDiscount = $cents($values['companion_discount']);
+
+        if (max($memberDiscount, $companionDiscount) > $base) {
+            $invalid();
+        }
+
+        $multiply = static function (int $quantity, int $price) use ($invalid): int {
+            if ($price > 0
+                && $quantity > intdiv(self::MAX_CENTS, $price)) {
+                $invalid();
+            }
+
+            return $quantity * $price;
+        };
+
+        $amount = $multiply(
+            $member + $companion + $nonMember,
+            $base
+        );
+
+        $discount = $multiply($member, $memberDiscount)
+            + $multiply($companion, $companionDiscount);
+
+        $surcharge = $multiply($companion, $companionExtra)
+            + $multiply($nonMember, $nonMemberExtra);
+
+        $total = $amount - $discount + $surcharge;
+
+        if (max($amount, $discount, $surcharge, $total) > self::MAX_CENTS
+            || $total < 0) {
+            $invalid();
+        }
 
         return [
-            'discount_amount' => ($member * $memberDiscount + $companion * $companionDiscount) / 100,
-            'amount' => ($member + $companion + $nonMember) * $base / 100,
-            'surcharge_amount' => ($companion * $companionExtra + $nonMember * $nonMemberExtra) / 100,
+            'discount_amount' => $discount / 100,
+            'amount' => $amount / 100,
+            'surcharge_amount' => $surcharge / 100,
         ];
     }
 
@@ -139,13 +216,6 @@ class DirectSaleService
             $event = self::historicalEvent($event, $original);
         }
         $prices = self::pricing($event, $registration->member_quantity, $registration->companion_quantity, $registration->non_member_quantity);
-        if (min((float) $event->base_price, (float) $event->companion_surcharge, (float) $event->non_member_surcharge) < 0
-            || min((float) $event->member_discount, (float) $event->companion_discount) < 0
-            || max((float) $event->member_discount, (float) $event->companion_discount) > (float) $event->base_price
-            || max($prices) > 99999999.99
-            || $prices['amount'] + $prices['surcharge_amount'] - $prices['discount_amount'] > 99999999.99) {
-            throw ValidationException::withMessages(['amount' => 'El importe de la venta no es válido.']);
-        }
         if ($original) {
             $registration->forceFill($prices);
 

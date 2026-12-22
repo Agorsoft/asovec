@@ -73,7 +73,7 @@ class AssociationResource extends Resource
 
     public static function canView(Model $record): bool
     {
-        return true;
+        return static::canViewAny();
     }
 
     public static function canCreate(): bool

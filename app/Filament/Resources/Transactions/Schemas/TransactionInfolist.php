@@ -9,6 +9,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\FontWeight;
 use Filament\Support\Enums\TextSize;
+use App\Services\TransactionBreakdownService;
 
 class TransactionInfolist
 {
@@ -24,6 +25,11 @@ class TransactionInfolist
                             ->size(TextSize::Medium)
                             ->color('primary')
                             ->columnSpanFull(),
+                        TextEntry::make('id')
+                            ->label('Nº transacción')
+                            ->formatStateUsing(fn ($state): string => '#'.$state)
+                            ->copyable()
+                            ->columnSpan(1),
                         TextEntry::make('type')
                             ->label('Tipo Transacción')
                             ->badge()
@@ -44,7 +50,7 @@ class TransactionInfolist
                             ->columnSpan(1),
                     ])
                     ->columnSpan(2)
-                    ->columns(4),
+                    ->columns(5),
                 Section::make('Información de Pago')
                     ->schema([
                         TextEntry::make('payment_method')
@@ -61,9 +67,9 @@ class TransactionInfolist
                     ->schema([
                         TextEntry::make('child_breakdown')
                             ->label('Partidas')
-                            ->state(fn (Transaction $record): array => $record->childTransactions
-                                ->map(fn (Transaction $child): string => $child->description.' · '.number_format((float) $child->amount, 2, ',', '.').' EUR')
-                                ->all())
+                            ->state(fn (Transaction $record): array =>
+                                TransactionBreakdownService::lines($record)
+                            )
                             ->listWithLineBreaks()
                             ->placeholder('Sin desglose')
                             ->columnSpanFull(),

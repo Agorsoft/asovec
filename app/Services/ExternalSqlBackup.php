@@ -94,10 +94,15 @@ final class ExternalSqlBackup
     private function compatible(array $data, array $schema): array
     {
         $external = $data['external_sql'] ?? null;
-        if (($data['supported'] ?? false) !== true || ($data['app_version'] ?? null) !== AppVersion::installed() || ! is_array($external) || ($external['format'] ?? null) !== 1) {
-            throw new BackupSafetyException('Se requiere una copia SQL nueva, generada con esta misma versión de Asovec y su manifiesto de compatibilidad externa. Las copias anteriores conservan su restauración local.');
+        $sourceVersion = $data['app_version'] ?? null;
+        $installedVersion = AppVersion::installed();
+        // 1.6.2 consolidates the audited 1.6.1 changes without changing the logical schema.
+        $compatibleVersion = is_string($sourceVersion) && ($sourceVersion === $installedVersion
+            || ($sourceVersion === '1.6.1' && $installedVersion === '1.6.2'));
+        if (($data['supported'] ?? false) !== true || ! $compatibleVersion || ! is_array($external) || ($external['format'] ?? null) !== 1) {
+            throw new BackupSafetyException('Se requiere una copia SQL de una versión compatible de AsoVec y su manifiesto de compatibilidad externa. Las copias anteriores conservan su restauración local.');
         }
-        if (! in_array($external['engine'] ?? null, ['MySQL', 'MariaDB'], true) || ! is_string($external['version'] ?? null) || strlen($external['version']) > 128 || ($external['logical_sha256'] ?? null) !== $schema['logical_sha256'] || ($external['migrations_sha256'] ?? null) !== $schema['migrations_sha256']) {
+        if (! in_array($external['engine'] ?? null, ['MySQL', 'MariaDB'], true) || ! is_string($external['version'] ?? null) || strlen($external['version']) > 128 || ($external['logical_sha256'] ?? null) !== $schema['logical_sha256'] || ! PortableBackupSchema::compatibleMigrationsHash($external['migrations_sha256'] ?? null, $schema['migrations_sha256'])) {
             throw new BackupSafetyException('Las estructuras lógicas o las migraciones de origen y destino no coinciden.');
         }
         if ($external['engine'] === $schema['engine'] && ! in_array($data['schema_sha256'] ?? null, [$schema['native_sha256'], ...($schema['native_equivalent_sha256'] ?? [])], true)) {
@@ -205,7 +210,7 @@ final class ExternalSqlBackup
                     if (strlen($line) >= self::MAX_ROW || $bytes > self::MAX_STAGE || fwrite($outputs[$table], $line) !== strlen($line)) {
                         throw new BackupSafetyException('Vista previa demasiado grande o sin espacio suficiente.');
                     }
-                });
+                }, $external['engine']);
                 $expected = array_map(fn ($file) => basename($file, '.php'), glob(database_path('migrations/*.php')) ?: []);
                 sort($expected, SORT_STRING);
                 sort($migrations, SORT_STRING);
@@ -406,46 +411,109 @@ final class ExternalSqlBackup
                         throw new BackupSafetyException('La contraseña SMTP actual del destino no se puede descifrar. Restablézcala antes de importar.');
                     }
                 }
+
+                // Comprobar la jerarquía antes de eliminar datos.
+                $this->assertTransactionHierarchy($db);
+
                 foreach (PortableBackupSchema::RUNTIME as $table) {
                     $db->table($table)->delete();
                 }
+
+                // Eliminar respetando las dependencias entre tablas.
                 foreach (array_reverse(PortableBackupSchema::TABLES) as $table) {
+                    if ($table === 'transactions') {
+                        // Primero las partidas secundarias.
+                        $db->table($table)
+                            ->whereNotNull('parent_transaction_id')
+                            ->delete();
+                    }
+
                     $db->table($table)->delete();
                 }
+
+                // Restaurar respetando las dependencias.
                 foreach (PortableBackupSchema::TABLES as $table) {
-                    $batch = [];
-                    $size = 0;
-                    foreach ($this->rows($files[$table], $table, $schema, $stage['counts'][$table]) as $row) {
-                        if ($table === 'associations') {
-                            foreach (self::SMTP as $field) {
-                                $row[$field] = isset($smtp[$field]) ? (string) $smtp[$field] : null;
+                    $passes = $table === 'transactions'
+                        ? ['roots', 'children']
+                        : ['all'];
+
+                    foreach ($passes as $pass) {
+                        $batch = [];
+                        $size = 0;
+
+                        foreach (
+                            $this->rows(
+                                $files[$table],
+                                $table,
+                                $schema,
+                                $stage['counts'][$table]
+                            ) as $row
+                        ) {
+                            if ($table === 'transactions') {
+                                $isChild =
+                                    $row['parent_transaction_id'] !== null;
+
+                                if ($pass === 'roots' && $isChild) {
+                                    continue;
+                                }
+
+                                if ($pass === 'children' && ! $isChild) {
+                                    continue;
+                                }
+
+                                // Conservar la relación original.
+                                // Nunca convertir temporalmente una
+                                // partida en movimiento principal.
                             }
-                            $row['use_email'] = '0';
-                        } elseif ($table === 'transactions') {
-                            $row['parent_transaction_id'] = null;
+
+                            if ($table === 'associations') {
+                                foreach (self::SMTP as $field) {
+                                    $row[$field] = isset($smtp[$field])
+                                        ? (string) $smtp[$field]
+                                        : null;
+                                }
+
+                                $row['use_email'] = '0';
+                            }
+
+                            $rowSize = strlen(
+                                json_encode($row, JSON_THROW_ON_ERROR)
+                            );
+
+                            if (
+                                $batch !== []
+                                && (
+                                    count($batch) >= 100
+                                    || $size + $rowSize > 1048576
+                                )
+                            ) {
+                                $this->insertAndVerify(
+                                    $db,
+                                    $table,
+                                    $batch
+                                );
+
+                                $batch = [];
+                                $size = 0;
+                            }
+
+                            $batch[] = $row;
+                            $size += $rowSize;
                         }
-                        $rowSize = strlen(json_encode($row, JSON_THROW_ON_ERROR));
-                        if ($batch !== [] && (count($batch) >= 100 || $size + $rowSize > 1048576)) {
-                            $this->insertAndVerify($db, $table, $batch);
-                            $batch = [];
-                            $size = 0;
+
+                        if ($batch !== []) {
+                            $this->insertAndVerify(
+                                $db,
+                                $table,
+                                $batch
+                            );
                         }
-                        $batch[] = $row;
-                        $size += $rowSize;
-                    }
-                    if ($batch !== []) {
-                        $this->insertAndVerify($db, $table, $batch);
                     }
                 }
-                foreach ($this->rows($files['transactions'], 'transactions', $schema, $stage['counts']['transactions']) as $row) {
-                    if ($row['parent_transaction_id'] === null) {
-                        continue;
-                    }
-                    $db->table('transactions')->where('id', $row['id'])->update(['parent_transaction_id' => $row['parent_transaction_id']]);
-                    if ((string) $db->table('transactions')->where('id', $row['id'])->value('parent_transaction_id') !== $row['parent_transaction_id']) {
-                        throw new BackupSafetyException('No se pudo verificar una relación contable.');
-                    }
-                }
+
+                // Comprobar las relaciones restauradas antes de confirmar.
+                $this->assertTransactionHierarchy($db);
+
                 foreach ($stage['counts'] as $table => $count) {
                     if ($db->table($table)->count() !== $count) {
                         throw new BackupSafetyException('El recuento final de registros no coincide.');
@@ -490,6 +558,30 @@ final class ExternalSqlBackup
         }
 
         return preg_match('/ AUTO_INCREMENT=([0-9]+)(?=\s|$)/', substr($ddl, $options), $match) ? $match[1] : '1';
+    }
+
+    private function assertTransactionHierarchy($db): void
+    {
+        $invalid = $db->table('transactions as c')
+            ->leftJoin(
+                'transactions as p',
+                'c.parent_transaction_id',
+                '=',
+                'p.id'
+            )
+            ->whereNotNull('c.parent_transaction_id')
+            ->where(function ($query): void {
+                $query
+                    ->whereNull('p.id')
+                    ->orWhereNotNull('p.parent_transaction_id');
+            })
+            ->exists();
+
+        if ($invalid) {
+            throw new BackupSafetyException(
+                'Existen partidas contables huérfanas o desgloses de varios niveles.'
+            );
+        }
     }
 
     private function insertAndVerify($db, string $table, array $batch): void

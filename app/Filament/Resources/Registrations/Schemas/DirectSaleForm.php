@@ -103,7 +103,21 @@ class DirectSaleForm
             $event = DirectSaleService::historicalEvent($event, $record);
         }
         $isMember = in_array($get('registration_type'), [RegistrationType::Socio, RegistrationType::Socio->value], true);
-        $prices = DirectSaleService::pricing($event, $isMember ? max(0, (int) $get('member_quantity')) : 0, $isMember ? max(0, (int) $get('companion_quantity')) : 0, max(0, (int) $get('non_member_quantity')));
+        try {
+            $prices = DirectSaleService::pricing(
+                $event,
+                $isMember ? max(0, (int) $get('member_quantity')) : 0,
+                $isMember ? max(0, (int) $get('companion_quantity')) : 0,
+                max(0, (int) $get('non_member_quantity'))
+            );
+        } catch (\Illuminate\Validation\ValidationException $exception) {
+            $set('amount', null);
+            $set('surcharge_amount', null);
+            $set('discount_amount', null);
+            $set('total_amount', null);
+
+            return;
+        }
         $set('amount', number_format($prices['amount'], 2, '.', ''));
         $set('surcharge_amount', number_format($prices['surcharge_amount'], 2, '.', ''));
         $set('discount_amount', number_format($prices['discount_amount'], 2, '.', ''));

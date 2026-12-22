@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Enums\PaymentPeriod;
 use App\Models\QuotaType;
-use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Collection;
 
 class QuotaTypeResolver
@@ -66,7 +65,7 @@ class QuotaTypeResolver
     public static function thresholdDate(?PaymentPeriod $period = null): string
     {
         $period ??= QuotaPeriodService::defaultPeriod();
-        $now = CarbonImmutable::now();
+        $now = AssociationClock::now();
 
         return match ($period) {
             PaymentPeriod::Mensual => $now->startOfMonth()->toDateString(),

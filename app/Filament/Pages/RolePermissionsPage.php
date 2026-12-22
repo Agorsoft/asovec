@@ -5,6 +5,7 @@ namespace App\Filament\Pages;
 use App\Enums\UserType;
 use App\Filament\Clusters\Usuarios\UsuariosCluster;
 use App\Models\Association;
+use App\Models\User;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\CheckboxList;
@@ -17,7 +18,6 @@ use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
-use Illuminate\Support\Facades\Auth;
 
 class RolePermissionsPage extends Page implements HasForms
 {
@@ -39,6 +39,8 @@ class RolePermissionsPage extends Page implements HasForms
 
     public function mount(): void
     {
+        abort_unless(static::canAccess(), 403);
+
         $permissions = Association::first()?->role_permissions ?? [];
         $this->form->fill($permissions);
     }
@@ -70,7 +72,7 @@ class RolePermissionsPage extends Page implements HasForms
 
         return $schema->components([
             Section::make('Permisos por rol')
-                ->description('Selecciona qué puede hacer cada rol. Los Administradores siempre tienen acceso total. Imprimir etiquetas y documentos está disponible para todos los roles.')
+                ->description('Selecciona qué puede hacer cada rol. Los Administradores siempre tienen acceso total. Imprimir etiquetas, consentimientos y documentos ordinarios está disponible para todos los roles. Los documentos de cuotas e inscripciones requieren el permiso Ver correspondiente. El mandato SEPA está reservado a administradores.')
                 ->schema([
                     Tabs::make('roles')
                         ->contained(false)
@@ -91,6 +93,8 @@ class RolePermissionsPage extends Page implements HasForms
 
     public function save(): void
     {
+        abort_unless(static::canAccess(), 403);
+
         $association = Association::first();
 
         if (! $association) {
@@ -112,8 +116,6 @@ class RolePermissionsPage extends Page implements HasForms
 
     public static function canAccess(): bool
     {
-        return Auth::user()?->is_admin
-            || Auth::user()?->user_type?->value === 'Administrador'
-            ?? false;
+        return User::current()?->isAdministrator() ?? false;
     }
 }

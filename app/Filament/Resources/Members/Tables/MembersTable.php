@@ -205,35 +205,16 @@ class MembersTable
                         ->label('Pasar a Socio')
                         ->icon('heroicon-o-arrow-up-circle')
                         ->color('success')
-                        ->visible(fn (?Member $record): bool => $record?->isNoSocio() ?? false)
-                        ->requiresConfirmation()
-                        ->modalHeading(fn (?Member $record): string => $record
-                            ? "Convertir a {$record->first_name} {$record->last_name} en Socio"
-                            : 'Convertir a Socio'
+                        ->visible(fn (?Member $record): bool =>
+                            $record !== null
+                            && $record->isNoSocio()
+                            && MemberResource::canEdit($record)
                         )
-                        ->modalDescription('Se asignará el siguiente número de socio correlativo. Podrá completar los datos restantes en el formulario de edición.')
-                        ->action(function (?Member $record): void {
-                            if (! $record) {
-                                return;
-                            }
-
-                            $nextNumber = Association::nextMemberNumber();
-
-                            $record->update([
-                                'member_type' => MemberType::Socio->value,
-                                'member_number' => (string) $nextNumber,
-                                'status' => MemberStatus::Pendiente->value,
-                            ]);
-
-                            Notification::make()
-                                ->success()
-                                ->title('Convertido a Socio')
-                                ->body("Número de socio asignado: {$nextNumber}. Use el botón Editar para completar los datos.")
-                                ->send();
-                        })
-                        ->successRedirectUrl(fn (?Member $record): string => $record
-                            ? MemberResource::getUrl('edit', ['record' => $record->id])
-                            : MemberResource::getUrl('index')),
+                        ->url(fn (Member $record): string =>
+                            MemberResource::getUrl('convert-non-member', [
+                                'record' => $record,
+                            ])
+                        ),
                 ]),
             ])
             ->toolbarActions([])

@@ -71,6 +71,11 @@ class RegistrationResource extends Resource
         return User::current()?->hasPermission('registrations.view') ?? false;
     }
 
+    public static function canView(Model $record): bool
+    {
+        return static::canViewAny();
+    }
+
     public static function canCreate(): bool
     {
         return User::current()?->hasPermission('registrations.create') ?? false;
@@ -83,6 +88,11 @@ class RegistrationResource extends Resource
 
     public static function canDelete(Model $record): bool
     {
-        return (User::current()?->is_admin ?? false) && ! $record->isVentaEspecial();
+        return false;
+    }
+
+    public static function canDeleteAny(): bool
+    {
+        return false;
     }
 }

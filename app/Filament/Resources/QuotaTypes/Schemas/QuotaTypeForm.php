@@ -44,8 +44,15 @@ class QuotaTypeForm
                         TextInput::make('default_amount')
                             ->label('Importe por defecto')
                             ->numeric()
-                            ->minValue(0)
+                            ->minValue(0.01)
+                            ->required()
+                            ->maxValue(99999999.99)
+                            ->step('0.01')
+                            ->rules(['decimal:0,2'])
                             ->prefix('EUR')
+                            ->helperText(
+                                'Los cambios de importe se aplican a las cuotas pendientes y vencidas de este tipo sin movimientos económicos. Las pagadas y canceladas conservan su importe.'
+                            )
                             ->columnSpan(1),
                         TextInput::make('grace_days')
                             ->label('Días de gracia')

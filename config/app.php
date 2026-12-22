@@ -83,6 +83,11 @@ return [
 
     'timezone' => 'UTC',
 
+    'association_timezone' => env(
+        'ASSOCIATION_TIMEZONE',
+        env('APP_TIMEZONE', 'UTC')
+    ),
+
     /*
     |--------------------------------------------------------------------------
     | Application Locale Configuration

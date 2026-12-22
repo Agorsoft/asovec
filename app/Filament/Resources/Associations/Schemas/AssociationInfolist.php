@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Associations\Schemas;
 
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentPeriod;
+use App\Support\Iban;
 use Filament\Actions\Action;
 use Filament\Infolists\Components\ImageEntry;
 use Filament\Infolists\Components\TextEntry;
@@ -41,6 +42,7 @@ class AssociationInfolist
                                         TextEntry::make('phone')->label('Teléfono')->columnSpan(2)->default('Sin datos'),
                                         TextEntry::make('registration_entity')->label('Entidad de registro')->columnSpan(5)->default('Sin datos'),
                                         TextEntry::make('registration_number')->label('Nº registro')->columnSpan(1)->default('Sin datos'),
+                                        TextEntry::make('timezone')->label('Zona horaria')->default(fn (): string => config('app.association_timezone', 'UTC'))->columnSpanFull(),
                                     ])
                                     ->columnSpan(3)
                                     ->columns(6),
@@ -74,18 +76,18 @@ class AssociationInfolist
                                                     ->label('Métodos de pago')
                                                     ->formatStateUsing(fn ($state): string => collect($state ?? [])->map(fn ($v): string => ($v instanceof \BackedEnum) ? $v->label() : (PaymentMethod::tryFrom($v)?->label() ?? (string) $v))->join(', '))
                                                     ->default('Sin datos')
-                                                    ->columnSpan(2),
+                                                    ->columnSpanFull(),
                                                 TextEntry::make('payment_period')
                                                     ->label('Periodicidad')
                                                     ->formatStateUsing(fn ($state): string => ($state instanceof \BackedEnum) ? $state->label() : (PaymentPeriod::tryFrom($state)?->label() ?? (string) $state))
                                                     ->default('Sin datos')
                                                     ->columnSpan(1),
                                                 TextEntry::make('bank_name')->label('Nombre del banco')->default('Sin datos')->columnSpan(1),
-                                                TextEntry::make('iban')->label('IBAN')->default('Sin datos')->columnSpan(1),
+                                                TextEntry::make('iban')->label('IBAN')->formatStateUsing(fn (?string $state): ?string => Iban::display($state))->default('Sin datos')->columnSpan(1),
                                                 TextEntry::make('bic')->label('BIC')->default('Sin datos')->columnSpan(1),
                                             ])
                                             ->columnSpanFull()
-                                            ->columns(3),
+                                            ->columns(2),
 
                                         Section::make('Datos bancarios')
                                             ->schema([
@@ -147,7 +149,14 @@ class AssociationInfolist
                                                 TextEntry::make('mail_port')->label('Puerto')->default('Sin datos')->columnSpan(1),
                                                 TextEntry::make('mail_encryption')->label('Cifrado')->default('Sin datos')->columnSpan(1),
                                                 TextEntry::make('mail_username')->label('Usuario')->default('Sin datos')->columnSpan(2),
-                                                TextEntry::make('mail_password')->label('Contraseña')->formatStateUsing(fn ($state): string => filled($state) ? '******' : 'Sin datos')->columnSpan(2),
+                                                TextEntry::make('mail_password_configured')
+                                                    ->label('Contraseña')
+                                                    ->state(fn ($record): string =>
+                                                        filled($record?->getRawOriginal('mail_password'))
+                                                            ? 'Configurada'
+                                                            : 'Sin datos'
+                                                    )
+                                                    ->columnSpan(2),
                                                 TextEntry::make('mail_from_address')->label('Remitente (dirección)')->default('Sin datos')->columnSpan(2),
                                                 TextEntry::make('mail_from_name')->label('Remitente (nombre)')->default('Sin datos')->columnSpan(2),
                                             ])

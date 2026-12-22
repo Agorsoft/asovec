@@ -17,7 +17,6 @@ use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\Auth;
 
 class UserResource extends Resource
 {
@@ -62,9 +61,22 @@ class UserResource extends Resource
 
     public static function canViewAny(): bool
     {
-        return Auth::user()?->is_admin
-            || Auth::user()?->user_type?->value === 'Administrador'
-            ?? false;
+        return User::current()?->isAdministrator() ?? false;
+    }
+
+    public static function canView(Model $record): bool
+    {
+        return static::canViewAny();
+    }
+
+    public static function canCreate(): bool
+    {
+        return static::canViewAny();
+    }
+
+    public static function canEdit(Model $record): bool
+    {
+        return static::canViewAny();
     }
 
     public static function canDelete(Model $record): bool
@@ -74,8 +86,6 @@ class UserResource extends Resource
             return false;
         }
 
-        return Auth::user()?->is_admin
-            || Auth::user()?->user_type?->value === 'Administrador'
-            ?? false;
+        return static::canViewAny();
     }
 }

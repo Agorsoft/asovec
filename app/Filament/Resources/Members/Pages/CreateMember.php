@@ -13,8 +13,8 @@ use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\CreateRecord;
 use Illuminate\Support\Arr;
-use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
+use App\Services\AssociationClock;
 
 class CreateMember extends CreateRecord
 {
@@ -38,12 +38,12 @@ class CreateMember extends CreateRecord
     protected function mutateFormDataBeforeCreate(array $data): array
     {
         if (Arr::get($data, 'status') === MemberStatus::Activo->value && empty(Arr::get($data, 'joined_at'))) {
-            $data['joined_at'] = Carbon::now()->toDateString();
+            $data['joined_at'] = AssociationClock::today();
         }
 
         // If status is Baja and no left_at provided, set to today
         if (Arr::get($data, 'status') === MemberStatus::Baja->value && empty(Arr::get($data, 'left_at'))) {
-            $data['left_at'] = Carbon::now()->toDateString();
+            $data['left_at'] = AssociationClock::today();
         }
 
         // If trying to activate but no quota selected, revert to Pendiente and notify
@@ -70,16 +70,12 @@ class CreateMember extends CreateRecord
 
     protected function afterCreate(): void
     {
-        // Sync last_member_number in Association to track the highest used number
-        $memberNumber = (int) $this->record->member_number;
-        if ($memberNumber > 0) {
-            $association = Association::first();
-            if (! $association) {
-                // Create minimal association row if missing to persist last_member_number
-                Association::create(['last_member_number' => $memberNumber]);
-            } elseif ($memberNumber > $association->last_member_number) {
-                $association->update(['last_member_number' => $memberNumber]);
-            }
+
+        // Sincronizar el contador sin permitir retrocesos.
+        if (filled($this->record->member_number)) {
+            Association::syncLastMemberNumber(
+                (string) $this->record->member_number
+            );
         }
 
         $state = $this->form->getState();
@@ -123,7 +119,7 @@ class CreateMember extends CreateRecord
                 return;
             }
 
-            Quota::query()->create([
+            Quota::createAtCurrentTariff([
                 'member_id' => $this->record->id,
                 'quota_type_id' => $quotaType->id,
                 'period_start' => $periodData['period_start'],
@@ -131,7 +127,7 @@ class CreateMember extends CreateRecord
                 'due_date' => $periodData['due_date'],
                 'amount' => QuotaPeriodService::defaultAmount($quotaType) ?? 0,
                 'status' => QuotaStatus::Pagada,
-                'paid_at' => now(),
+                'paid_at' => AssociationClock::localDateTime(),
                 'payment_method' => $paymentMethodValue,
             ]);
         }
@@ -153,7 +149,7 @@ class CreateMember extends CreateRecord
                 return;
             }
 
-            Quota::query()->create([
+            Quota::createAtCurrentTariff([
                 'member_id' => $this->record->id,
                 'quota_type_id' => $quotaType->id,
                 'period_start' => $periodData['period_start'],

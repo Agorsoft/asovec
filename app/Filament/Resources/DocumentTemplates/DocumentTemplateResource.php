@@ -63,6 +63,11 @@ class DocumentTemplateResource extends Resource
         return User::current()?->hasPermission('documents.view') ?? false;
     }
 
+    public static function canView(Model $record): bool
+    {
+        return static::canViewAny();
+    }
+
     public static function canCreate(): bool
     {
         return User::current()?->hasPermission('documents.create') ?? false;

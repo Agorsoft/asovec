@@ -9,6 +9,7 @@ use App\Services\PdfService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\View;
+use App\Services\AssociationClock;
 
 class QuotaReceiptController extends Controller
 {
@@ -25,7 +26,12 @@ class QuotaReceiptController extends Controller
         }
 
         if ($receiptType === 'pending_notice') {
-            $noticeDate = now()->format('d/m/Y');
+            abort_unless(
+                $quota->canPrintPendingNotice(),
+                404,
+                'La cuota no está pendiente de pago.'
+            );
+            $noticeDate = AssociationClock::now()->format('d/m/Y');
             $filename = sprintf('aviso_cuota_%s_%s.pdf', $quota->id, now()->format('Y-m-d_His'));
 
             $rawPdf = $this->pdfService->renderView('documents.quotas.QuotaPendingNoticeA5', [
@@ -38,6 +44,13 @@ class QuotaReceiptController extends Controller
         }
 
         $isRefund = str_starts_with($receiptType, 'refund');
+        abort_unless(
+            $isRefund
+                ? $quota->canPrintRefundReceipt()
+                : $quota->canPrintReceipt(),
+            404,
+            'No existe un justificante disponible para esta cuota.'
+        );
 
         if ($isRefund) {
             $refundA4View = 'documents.quotas.QuotaRefundReceiptA4';

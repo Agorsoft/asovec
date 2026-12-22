@@ -14,13 +14,20 @@ final class DatabaseNativeConnection
 
     public readonly string $driver;
 
+    /** Actual SQL engine; keep driver unchanged for existing signed identities. */
+    public readonly string $engine;
+
     public readonly string $path;
+
+    private ?string $resolvedDump = null;
+
+    private ?string $resolvedClient = null;
 
     public readonly string $fingerprint;
 
     private array $arguments;
 
-    public function __construct()
+    public function __construct(?string $searchPath = null)
     {
         $connection = DB::connection();
         $cfg = $this->config = $connection->getConfig();
@@ -38,7 +45,8 @@ final class DatabaseNativeConnection
         if (! is_array($identity) || count($identity) !== 7 || $identity[0] !== $cfg['database']) {
             throw new BackupSafetyException('No se pudo identificar la base de datos.');
         }
-        $this->path = implode(PATH_SEPARATOR, [getenv('PATH') ?: '', '/usr/local/bin', '/usr/bin', '/bin', '/opt/homebrew/bin']);
+        $this->engine = stripos((string) $identity[3], 'mariadb') !== false ? 'mariadb' : 'mysql';
+        $this->path = implode(PATH_SEPARATOR, [$searchPath ?? '', getenv('PATH') ?: '', '/usr/local/bin', '/usr/bin', '/bin', '/opt/homebrew/bin']);
         $host = (string) ($cfg['host'] ?? '127.0.0.1');
         $socket = (string) ($cfg['unix_socket'] ?? '');
         if ($socket === '' && $host === 'localhost') {
@@ -58,12 +66,24 @@ final class DatabaseNativeConnection
 
     public function dumpBinary(): string
     {
-        return DatabaseBackupBinary::resolve($this->driver, $this->path, ['mysql' => config('updates.mysqldump_binary')]);
+        return $this->resolvedDump ??= DatabaseBackupBinary::resolve($this->engine, $this->path, ['mysql' => config('updates.mysqldump_binary')], fn (string $binary) => $this->matchingBinary($binary));
     }
 
     public function clientBinary(): string
     {
-        return DatabaseBackupBinary::resolveClient($this->driver, $this->path, config('updates.mysql_binary'), $this->dumpBinary());
+        return $this->resolvedClient ??= DatabaseBackupBinary::resolveClient($this->engine, $this->path, config('updates.mysql_binary'), $this->dumpBinary(), fn (string $binary) => $this->matchingBinary($binary));
+    }
+
+    private function matchingBinary(string $binary): bool
+    {
+        try {
+            $probe = $this->process([$binary, '--version'], 10);
+            $probe->run();
+            return $probe->isSuccessful()
+                && DatabaseBackupBinary::family($probe->getOutput().' '.$probe->getErrorOutput()) === $this->engine;
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     public function process(array $command, int $timeout): Process
@@ -97,12 +117,10 @@ final class DatabaseNativeConnection
     {
         $binary = $this->dumpBinary();
         $command = [$binary, '--no-defaults', '--single-transaction', '--quick', '--skip-lock-tables', '--skip-add-locks', '--add-drop-table', '--default-character-set=utf8mb4', '--hex-blob', '--complete-insert', '--tz-utc', ...$this->arguments];
-        $probe = $this->process([$binary, '--version'], 10);
-        $probe->run();
-        if (! $probe->isSuccessful()) {
-            throw new BackupSafetyException('No se pudo identificar el ejecutable de copia.');
+        if (! $this->matchingBinary($binary)) {
+            throw new BackupSafetyException('No se pudo confirmar el fabricante del ejecutable de copia.');
         }
-        if (! str_contains(strtolower($probe->getOutput()), 'mariadb')) {
+        if ($this->engine === 'mysql') {
             array_push($command, '--no-tablespaces', '--set-gtid-purged=OFF');
         }
 

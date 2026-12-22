@@ -2,11 +2,8 @@
 
 namespace App\Filament\Resources\Members\Pages;
 
-use App\Enums\MemberStatus;
-use App\Enums\MemberType;
 use App\Filament\Resources\Members\MemberResource;
 use App\Filament\Resources\Members\Schemas\NonMemberForm;
-use App\Models\Association;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
@@ -46,10 +43,15 @@ class EditNonMember extends EditRecord
                 ->label('Pasar a Socio')
                 ->icon('heroicon-o-arrow-up-circle')
                 ->color('success')
-                ->requiresConfirmation()
-                ->modalHeading(fn (): string => "Convertir a {$this->record->first_name} {$this->record->last_name} en Socio")
-                ->modalDescription('Se guardarán los cambios actuales y se asignará el siguiente número de socio correlativo. Continuará en el formulario completo de Socio.')
-                ->action(fn () => $this->convertToMember()),
+                ->visible(fn (): bool =>
+                    $this->record->isNoSocio()
+                    && MemberResource::canEdit($this->record)
+                )
+                ->url(fn (): string =>
+                    MemberResource::getUrl('convert-non-member', [
+                        'record' => $this->record,
+                    ])
+                ),
         ];
     }
 
@@ -96,25 +98,4 @@ class EditNonMember extends EditRecord
             ->send();
     }
 
-    public function convertToMember(): void
-    {
-        // Save current form data first
-        $this->save(shouldRedirect: false);
-
-        $nextNumber = Association::nextMemberNumber();
-
-        $this->record->update([
-            'member_type' => MemberType::Socio->value,
-            'member_number' => (string) $nextNumber,
-            'status' => MemberStatus::Pendiente->value,
-        ]);
-
-        Notification::make()
-            ->success()
-            ->title('Convertido a Socio')
-            ->body("Número de socio asignado: {$nextNumber}. Complete los datos restantes.")
-            ->send();
-
-        $this->redirect(MemberResource::getUrl('edit', ['record' => $this->record->id]));
-    }
 }

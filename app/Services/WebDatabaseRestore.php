@@ -190,10 +190,11 @@ final class WebDatabaseRestore
     }
 
     /** Same launch mechanism for real workers and a non-mutating diagnostic probe. */
-    private function launchDetached(string $php, array $arguments, string $exitPath): ?int
+    public function launchDetached(string $php, array $arguments, string $exitPath): ?int
     {
+        $darwin = PHP_OS_FAMILY === 'Darwin';
         $nohup = is_executable('/usr/bin/nohup') ? '/usr/bin/nohup' : (is_executable('/bin/nohup') ? '/bin/nohup' : null);
-        if ($nohup === null || ! function_exists('proc_open') || ! is_executable('/bin/sh')) {
+        if ((! $darwin && $nohup === null) || ! function_exists('proc_open') || ! is_executable('/bin/sh')) {
             throw new BackupSafetyException('No está disponible el lanzador Unix de procesos independientes.');
         }
         if (file_exists($exitPath) || is_link($exitPath)) {
@@ -202,7 +203,11 @@ final class WebDatabaseRestore
         $worker = implode(' ', array_map('escapeshellarg', [$php, base_path('artisan'), ...$arguments]));
         // Record only the numeric exit code. Never retain native SQL errors or secrets.
         $wrapper = $worker.' >/dev/null 2>&1; code=$?; printf "%s\\n" "$code" > '.escapeshellarg($exitPath).'; exit "$code"';
-        $command = 'umask 077; '.escapeshellarg($nohup).' /bin/sh -c '.escapeshellarg($wrapper).' </dev/null >/dev/null 2>&1 & printf "%s\\n" "$!"';
+        // Apple's nohup can abort while detaching from the console under PHP-FPM.
+        // On Darwin, ignore HUP before spawning the background shell instead.
+        // Preserve the established nohup path on Linux and other Unix hosts.
+        $launcher = $darwin ? "trap '' HUP; /bin/sh -c " : escapeshellarg($nohup).' /bin/sh -c ';
+        $command = 'umask 077; '.$launcher.escapeshellarg($wrapper).' </dev/null >/dev/null 2>&1 & printf "%s\\n" "$!"';
         // Do not propagate request-specific CGI variables to a new CLI process.
         // Preserve the actual application environment, including externally supplied configuration.
         $environment = [];
@@ -378,10 +383,13 @@ final class WebDatabaseRestore
 
     /** The first middleware already holds LOCK_EX, including through session termination.
      * No detached worker, shell, or CLI Artisan subprocess is used for this operation. */
-    public function runDirect(string $name, string $confirmation, string $owner, string $attempt, callable $endSession): string
+    public function runDirect(string $name, string $confirmation, string $owner, string $attempt, callable $endSession, ?callable $publishFullFiles = null): string
     {
         WebRestoreGate::assertDirectRequest();
-        $capability = self::directCapability($name, $owner, $attempt);
+        if (($publishFullFiles !== null) !== WebRestoreGate::directFullRequestLocked() || ($publishFullFiles !== null) !== str_starts_with($owner, 'zip-web:')) {
+            throw new BackupSafetyException('La preparación no corresponde a esta ruta.');
+        }
+        $capability = self::directCapability($publishFullFiles === null ? $name : 'asovec-sql-import-'.$attempt, $owner, $attempt);
         [$id, $token] = explode('.', $capability, 2);
         $launch = WebRestoreGate::lock('launch', LOCK_EX);
         if (! $launch) {
@@ -424,7 +432,7 @@ final class WebDatabaseRestore
         // limits can still terminate PHP; the durable recovery fence then remains in place.
         $previousAbort = function_exists('ignore_user_abort') ? ignore_user_abort(true) : null;
         try {
-            $this->runLocked($id, true);
+            $this->runLocked($id, true, $publishFullFiles);
         } catch (\Throwable) { /* Registered operation: consult its durable state, never retry blindly. */
         } finally {
             if ($previousAbort !== null) {
@@ -460,7 +468,7 @@ final class WebDatabaseRestore
         }
     }
 
-    private function runLocked(string $id, bool $directWeb = false): int
+    private function runLocked(string $id, bool $directWeb = false, ?callable $publishFullFiles = null): int
     {
         if ($directWeb) {
             WebRestoreGate::assertDirectRequest();
@@ -533,7 +541,7 @@ final class WebDatabaseRestore
             };
             $confirmation = 'RESTAURAR '.$target->config['database'];
             $result = $external !== null
-                ? $this->restore->restoreExternal($state['name'], $confirmation, $external, $progress, $afterImport, $directWeb)
+                ? $this->restore->restoreExternal($state['name'], $confirmation, $external, $progress, $afterImport, $directWeb, $publishFullFiles)
                 : $this->restore->restore($state['name'], $confirmation, $progress, $afterImport);
             $state['prior'] = $result['prior'];
             if (! in_array($result['status'], ['restored', 'rolled_back'], true) || $this->backups->hasPendingRestore()) {

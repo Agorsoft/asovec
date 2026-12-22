@@ -3,26 +3,47 @@
 namespace Tests;
 
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
-use Illuminate\Support\Facades\Artisan;
 use Laravel\Fortify\Features;
+use RuntimeException;
 
 abstract class TestCase extends BaseTestCase
 {
-    protected function setUp(): void
+    public function createApplication()
     {
-        parent::setUp();
+        $cachedConfig = dirname(__DIR__).'/bootstrap/cache/config.php';
 
-        // Si la config está cacheada apuntando a una BD real, los tests con RefreshDatabase
-        // ejecutarían migrate:fresh sobre producción. Limpiamos la caché antes de arrancar.
-        if (file_exists(base_path('bootstrap/cache/config.php'))) {
-            Artisan::call('config:clear');
+        if (is_file($cachedConfig)) {
+            throw new RuntimeException(
+                'Configuración cacheada. Ejecuta php artisan config:clear antes de las pruebas.'
+            );
         }
+
+        $app = parent::createApplication();
+
+        $config = $app->make('config');
+
+        if (
+            ! $app->environment('testing')
+            || $config->get('database.default') !== 'sqlite'
+            || $config->get('database.connections.sqlite.database') !== ':memory:'
+            || filled($config->get('database.connections.sqlite.url'))
+        ) {
+            throw new RuntimeException(
+                'Pruebas bloqueadas: se requiere SQLite en memoria y entorno testing.'
+            );
+        }
+
+        return $app;
     }
 
-    protected function skipUnlessFortifyHas(string $feature, ?string $message = null): void
-    {
+    protected function skipUnlessFortifyHas(
+        string $feature,
+        ?string $message = null
+    ): void {
         if (! Features::enabled($feature)) {
-            $this->markTestSkipped($message ?? "Fortify feature [{$feature}] is not enabled.");
+            $this->markTestSkipped(
+                $message ?? "Fortify feature [{$feature}] is not enabled."
+            );
         }
     }
 }

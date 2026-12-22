@@ -7,15 +7,23 @@
         <p class="text-sm">La versión identifica el código instalado. Si hubo un fallo de migración, consulte el estado de recuperación antes de utilizar la aplicación.</p>
     </div>
 
-    <p class="text-sm text-slate-600 dark:text-slate-400">Admite ZIP completos y parciales. Durante la instalación el sitio puede mostrar temporalmente mantenimiento (503); no reinicie la actualización. Utilice paquetes de confianza y conserve una copia externa de archivos y base de datos.</p>
+    <p class="text-sm text-slate-600 dark:text-slate-400">Admite ZIP completos y parciales. Durante la instalación el sitio puede mostrar temporalmente mantenimiento (503); no reinicie la actualización. Si el mantenimiento persiste, revise el historial y los registros por SSH antes de reabrir el sitio. Puede cerrar esta página una vez recibida la solicitud. Utilice paquetes de confianza y conserve una copia externa de archivos y base de datos.</p>
 
     <fieldset class="space-y-6" x-data="{ uploading: false, ready: false, uploadError: false, progress: 0 }"
         wire:loading.attr="disabled" wire:target="startFromUpload,startFromUrl">
+    <div class="space-y-2 border rounded-lg p-4 border-gray-300 dark:border-gray-700">
+        <label for="app-update-checksum" class="block text-sm font-medium text-slate-700 dark:text-slate-300">SHA256 del paquete (obligatorio para URL)</label>
+        <input id="app-update-checksum" type="text" wire:model="checksum" maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false"
+            aria-describedby="app-update-checksum-help" x-bind:disabled="uploading || $wire.status === 'running'"
+            placeholder="64 caracteres hexadecimales" class="block w-full border rounded-md px-3 py-2 font-mono text-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 border-gray-300 dark:border-gray-600 dark:placeholder:text-gray-500" />
+        <p id="app-update-checksum-help" class="text-sm text-slate-600 dark:text-slate-400">Obligatorio al actualizar desde URL HTTPS; opcional al subir un ZIP local. Introduzca la huella facilitada por el distribuidor. Si deja el campo vacío al subir un ZIP, se calcula su huella automáticamente, sin comprobar su procedencia.</p>
+        @error('checksum') <p role="alert" class="text-sm text-red-600 dark:text-red-400">{{ $message }}</p> @enderror
+    </div>
+
     <div class="space-y-2">
-        <label class="block text-sm font-medium text-slate-700 dark:text-slate-300">Actualizar desde URL pública</label>
+        <label class="block text-sm font-medium text-slate-700 dark:text-slate-300">Actualizar desde URL HTTPS pública directa</label>
         <div class="flex gap-3">
-            <input type="text" wire:model.lazy="url" placeholder="https://mi-servidor/updates/app-20260530.zip" class="border rounded-md px-3 py-2 w-2/3 focus:outline-none focus:ring-2 focus:ring-sky-300 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 border-gray-300 dark:border-gray-600 dark:placeholder:text-gray-500" />
-            <input type="text" wire:model.lazy="checksum" placeholder="Checksum SHA256 (opcional)" class="border rounded-md px-3 py-2 w-1/3 focus:outline-none focus:ring-2 focus:ring-sky-300 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 border-gray-300 dark:border-gray-600 dark:placeholder:text-gray-500" />
+            <input type="text" wire:model.lazy="url" placeholder="https://mi-servidor/updates/app-20260530.zip" class="border rounded-md px-3 py-2 flex-1 min-w-0 focus:outline-none focus:ring-2 focus:ring-sky-300 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 border-gray-300 dark:border-gray-600 dark:placeholder:text-gray-500" />
             <button wire:click="startFromUrl" x-bind:disabled="uploading || $wire.status === 'running'" class="disabled:opacity-50 disabled:cursor-not-allowed ml-2 inline-flex items-center gap-2 bg-sky-600 hover:bg-sky-700 text-white rounded-md px-4 py-2 text-sm">
                 <svg wire:loading wire:target="startFromUrl" class="animate-spin h-4 w-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4l3-3-3-3v4a12 12 0 00-12 12h4z"></path></svg>
                 <span>Actualizar desde URL</span>
@@ -60,7 +68,7 @@
                             dark:bg-yellow-900 dark:text-yellow-300',
                 'queued' => 'bg-blue-100 text-blue-800
                             dark:bg-blue-900 dark:text-blue-300',
-                'failed' => 'bg-red-100 text-red-800
+                'failed', 'recovery_required' => 'bg-red-100 text-red-800
                             dark:bg-red-900 dark:text-red-300',
                 'completed' => 'bg-emerald-100 text-emerald-800
                                 dark:bg-emerald-900 dark:text-emerald-300',
@@ -68,16 +76,43 @@
                             dark:bg-gray-800 dark:text-gray-300',
             };
         @endphp
-        <span class="px-2 py-1 rounded text-sm {{ $badgeClass }}">{{ $status }}</span>
+        <span id="app-updater-status" class="px-2 py-1 rounded text-sm {{ $badgeClass }}">{{ $status }}</span>
     </div>
 
-    <div id="app-updater-logs" data-runid="{{ $runId ?? '' }}" class="" x-data>
+    <div id="app-updater-logs" data-runid="{{ $runId ?? '' }}" x-data="{
+        timer: null, busy: false, lastRun: '', terminal: false, note: '',
+        init() { this.timer = setInterval(() => this.poll(), 2000) },
+        destroy() { clearInterval(this.timer) },
+        async poll() {
+            const id = this.$el.dataset.runid;
+            if (id !== this.lastRun) { this.lastRun = id; this.terminal = false; this.note = '' }
+            if (!id || this.busy || this.terminal) return;
+            this.busy = true;
+            try {
+                const response = await fetch(@js(url('/_update-status')) + '/' + encodeURIComponent(id), { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } });
+                if (this.$el.dataset.runid !== id) return;
+                if (response.status === 503) { this.note = 'Mantenimiento: espere a que finalice. Si persiste, revise por SSH.'; return }
+                if (!response.ok || response.redirected) { this.note = 'No se puede consultar el estado. Compruebe la sesión.'; return }
+                const result = await response.json();
+                if (this.$el.dataset.runid !== id) return;
+                const pre = document.getElementById('app-updater-logs-pre');
+                if (pre && result.logs?.length) pre.textContent = result.logs.join(String.fromCharCode(10));
+                const status = document.getElementById('app-updater-status');
+                if (status) status.textContent = result.status;
+                this.terminal = ['completed', 'failed', 'recovery_required'].includes(result.status);
+                this.note = this.terminal ? 'Proceso finalizado. Recargue la página para consultar el historial.' : '';
+            } catch (_) { this.note = 'Conexión temporalmente no disponible. No reinicie la actualización.' }
+            finally { this.busy = false }
+        }
+    }">
         <div class="flex items-center justify-between">
             <strong class="text-sm">Logs:</strong>
             <span class="text-xs text-slate-500 dark:text-slate-400">Actualizando cada 1s</span>
         </div>
         <pre id="app-updater-logs-pre" class="mt-2 bg-slate-50 dark:bg-gray-950 text-slate-700 dark:text-gray-300 border border-gray-300 dark:border-gray-700 rounded-md p-4 text-xs leading-5 max-h-72 overflow-auto">@foreach($logs as $l){{ $l }}
 @endforeach</pre>
+        <p x-text="note" class="text-sm" role="status"></p>
+        <button type="button" x-show="terminal" x-cloak x-on:click="window.location.reload()" class="text-sm underline">Recargar página</button>
     </div>
 
     <div class="space-y-2">
@@ -111,56 +146,4 @@
         @endif
     </div>
 
-    <script>
-        (function () {
-            // Manejar polling fuera de Livewire para evitar errores si el backend cambia durante actualización.
-            let intervalId = null;
-
-            function startPolling(runId) {
-                if (!runId) return;
-                if (intervalId) clearInterval(intervalId);
-                const url = '/_update-status/' + encodeURIComponent(runId);
-                async function poll() {
-                    try {
-                        const res = await fetch(url, { credentials: 'same-origin' });
-                        if (!res.ok) return;
-                        const j = await res.json();
-                        const pre = document.getElementById('app-updater-logs-pre');
-                        if (pre) {
-                            pre.textContent = (j.logs || []).join('\n');
-                        }
-                        // Si está en estado terminal, dejar de pollear
-                        if (j.status === 'completed' || j.status === 'failed') {
-                            clearInterval(intervalId);
-                            intervalId = null;
-                        }
-                    } catch (err) {
-                        // No hacer nada, el fetch puede fallar si la app cambia durante el update
-                    }
-                }
-                // Poll inmediato y luego cada 1s
-                poll();
-                intervalId = setInterval(poll, 1000);
-            }
-
-            // Arrancar si hay runId ya presente en la carga inicial
-            document.addEventListener('DOMContentLoaded', function () {
-                const container = document.getElementById('app-updater-logs');
-                if (container) {
-                    const rid = container.dataset.runid || '';
-                    if (rid) startPolling(rid);
-                }
-            });
-
-            // También reiniciar polling tras cada respuesta Livewire (cuando runId cambie tras dispatch)
-            if (window.Livewire) {
-                window.Livewire.hook('message.processed', function () {
-                    const container = document.getElementById('app-updater-logs');
-                    if (!container) return;
-                    const rid = container.dataset.runid || '';
-                    if (rid && !intervalId) startPolling(rid);
-                });
-            }
-        })();
-    </script>
 </div>

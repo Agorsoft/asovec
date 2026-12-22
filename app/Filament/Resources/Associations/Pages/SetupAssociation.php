@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Associations\Pages;
 
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentPeriod;
+use App\Filament\Components\IbanInput;
 use App\Filament\Resources\Associations\AssociationResource;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Checkbox;
@@ -79,7 +80,7 @@ class SetupAssociation extends CreateRecord
                             Grid::make(2)
                                 ->schema([
                                     CheckboxList::make('payment_methods')
-                                        ->label('Metodos de pago')
+                                        ->label('Métodos de pago')
                                         ->options([
                                             PaymentMethod::Efectivo->value => PaymentMethod::Efectivo->label(),
                                             PaymentMethod::Transferencia->value => PaymentMethod::Transferencia->label(),
@@ -90,7 +91,7 @@ class SetupAssociation extends CreateRecord
                                         ->columns(5)
                                         ->live()
                                         ->extraAttributes(['class' => 'mb-6'])
-                                        ->columnSpan(2),
+                                        ->columnSpanFull(),
                                     Select::make('payment_period')
                                         ->label('Periodicidad de pago')
                                         ->options([
@@ -102,12 +103,12 @@ class SetupAssociation extends CreateRecord
                                         ->native(false)
                                         ->columnSpan(1),
                                     TextInput::make('bank_name')->label('Nombre del banco')->maxLength(255)->columnSpan(1),
-                                    TextInput::make('iban')->label('IBAN de la asociacion')->maxLength(255)->columnSpan(1),
-                                    TextInput::make('bic')->label('BIC de la asociacion')->maxLength(255)->columnSpan(1),
+                                    IbanInput::make('iban')->label('IBAN de la asociación')->columnSpan(1),
+                                    TextInput::make('bic')->label('BIC de la asociación')->maxLength(255)->columnSpan(1),
                                 ])
                                 ->columnSpanFull()
-                                ->columns(3),
-                            Section::make('Datos bancarios (solo para Domiciliacion)')
+                                ->columns(2),
+                            Section::make('Datos bancarios (solo para domiciliación)')
                                 ->visible(fn (Get $get): bool => $this->requiresBankData($get('payment_methods')))
                                 ->schema([
                                     Grid::make(5)
@@ -131,25 +132,27 @@ class SetupAssociation extends CreateRecord
                             Grid::make(3)
                                 ->schema([
                                     TextInput::make('receipt_number_mask')
-                                        ->label('Mascara de recibo')
+                                        ->label('Máscara de recibo')
                                         ->default('{Y:2}-{N:4}')
                                         ->required()
                                         ->maxLength(255)
-                                        ->regex('/^\{(YYYY|Y:\\d+)\}-\{(NNNN|N:\\d+)\}$/'),
+                                        ->regex(\App\Models\Association::RECEIPT_NUMBER_MASK_PATTERN),
                                     TextInput::make('last_member_number')
-                                        ->label('Ultimo numero de socio')
-                                        ->numeric()
+                                        ->label('Último número de socio')
+                                        ->integer()
                                         ->default(0)
                                         ->minValue(0)
-                                        ->required(),
+                                        ->required()
+                                        ->helperText('El siguiente socio recibirá un número superior a este.'),
                                     TextInput::make('last_receipt_number')
-                                        ->label('Ultimo numero de recibo')
-                                        ->numeric()
+                                        ->label('Último número de recibo')
+                                        ->integer()
                                         ->default(0)
                                         ->minValue(0)
-                                        ->required(),
+                                        ->required()
+                                        ->helperText('El siguiente recibo recibirá un número superior a este.'),
                                     Callout::make('Formato de máscara')
-                                        ->description('{YYYY}-{NNNN} o {Y:2}-{N:4}. {Y:4} = año (4 dígitos), {N:4} = número secuencial (rellenado con ceros). Ejemplo: 2026-0001')
+                                        ->description('Formatos admitidos: {YYYY}-{NNNN} o {Y:2}-{N:4}. '.'El año admite de 1 a 4 dígitos y el número secuencial '.'de 1 a 19 posiciones mínimas. '.'Los recibos emitidos anteriormente conservan su numeración.')
                                         ->info()
                                         ->extraAttributes(['class' => 'mt-4'])
                                         ->columnSpanFull(),
