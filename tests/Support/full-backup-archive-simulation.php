@@ -163,8 +163,8 @@ try {
         $wrongSidecar = json_encode([...$badNative, 'hmac' => M::sign($badNative, $key)]);
         $badPayloads = [...$payloads, 'database/'.$sql.'.json' => $wrongSidecar];
         $badData = [...$data, 'entries' => array_map($meta, $badPayloads)];
-        $write([...$badPayloads, 'manifest.json' => A::seal($badData,$key)]);
-        test('ZIP firmado pero manifiesto SQL incompatible rechazado',fn () => rejects(fn () => A::verify($zipPath,$key)));
+        $write([...$badPayloads, 'manifest.json' => A::seal($badData, $key)]);
+        test('ZIP firmado pero manifiesto SQL incompatible rechazado', fn () => rejects(fn () => A::verify($zipPath, $key)));
     }
 } finally {
     foreach ([$dir.'/link', $dir.'/dirlink', $dir.'/a/file', $dir.'/fixture.zip'] as $p) {

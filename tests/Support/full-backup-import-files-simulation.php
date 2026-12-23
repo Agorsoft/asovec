@@ -104,8 +104,8 @@ try {
     test('preparación manipulada no publica nada', fn () => rejects(fn () => F::publish($source, $newDest, $other, false)) && ! file_exists($newDest));
     $pub = F::destination($base, 'public', 'associations/logos/logo.png', true);
     test('archivo público mantiene permisos de lectura', fn () => F::publish($source, $pub, $meta, true) && F::matches($pub, $meta) && (fileperms($pub) & 0777) === 0644);
-    test('no altera archivos previos al publicar otros nuevos',fn () => file_get_contents($base.'/private/documents/templates/A.docx') === 'old' && F::matches($dest,$meta));
-    test('no deja archivos parciales en publicación correcta',fn () => glob(dirname($dest).'/.asovec-import-*') === [] && glob(dirname($pub).'/.asovec-import-*') === []);
+    test('no altera archivos previos al publicar otros nuevos', fn () => file_get_contents($base.'/private/documents/templates/A.docx') === 'old' && F::matches($dest, $meta));
+    test('no deja archivos parciales en publicación correcta', fn () => glob(dirname($dest).'/.asovec-import-*') === [] && glob(dirname($pub).'/.asovec-import-*') === []);
 } finally {
     removeTree($dir);
 }

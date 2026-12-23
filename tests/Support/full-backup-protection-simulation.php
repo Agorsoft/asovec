@@ -90,11 +90,11 @@ try {
     P::encrypt($plain, $enc, $code);
     P::decrypt($enc, $out, $code);
     ok(hash_file('sha256', $plain) === hash_file('sha256', $out), 'cifrado real de 40 MiB por bloques');
-    ok(memory_get_peak_usage(true) < 96 * 1048576,'consumo acotado de memoria');
-    echo 'Pico memoria PHP: '.round(memory_get_peak_usage(true) / 1048576,1)." MiB\n";
+    ok(memory_get_peak_usage(true) < 96 * 1048576, 'consumo acotado de memoria');
+    echo 'Pico memoria PHP: '.round(memory_get_peak_usage(true) / 1048576, 1)." MiB\n";
     echo "TOTAL: $n pruebas satisfactorias.\n";
 } finally {
-    foreach (new FilesystemIterator($root,FilesystemIterator::SKIP_DOTS) as $e) {
+    foreach (new FilesystemIterator($root, FilesystemIterator::SKIP_DOTS) as $e) {
         unlink($e->getPathname());
     }rmdir($root);
 }

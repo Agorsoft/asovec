@@ -44,5 +44,5 @@ foreach ([time() - 1, time() + Ticket::TTL + 60] as $i => $expiry) {
     $sig = hash_hmac('sha256', 'asovec-zip-preview-v1:'.json_encode([$header, $owner, $session, $target, $sha], JSON_THROW_ON_ERROR), $key);
     reject(fn () => Ticket::verify($header.'.'.$sig, $owner, $session, $target, $sha, $key), $i === 0 ? 'caducidad firmada rechazada' : 'vigencia excesiva rechazada');
 }
-reject(fn () => Ticket::verify('../'.$ticket,$owner,$session,$target,$sha,$key),'formato inválido rechazado');
+reject(fn () => Ticket::verify('../'.$ticket, $owner, $session, $target, $sha, $key), 'formato inválido rechazado');
 echo 'TOTAL: '.$count.' pruebas satisfactorias.'.PHP_EOL;
