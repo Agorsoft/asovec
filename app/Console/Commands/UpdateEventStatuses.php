@@ -4,12 +4,12 @@ namespace App\Console\Commands;
 
 use App\Enums\EventStatus;
 use App\Models\Event;
+use App\Services\AssociationClock;
 use App\Services\BackupSafetyException;
 use App\Services\WebRestoreGate;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
-use App\Services\AssociationClock;
 
 #[Signature('events:update-statuses')]
 #[Description('Actualiza automáticamente el estado de los eventos según sus fechas')]

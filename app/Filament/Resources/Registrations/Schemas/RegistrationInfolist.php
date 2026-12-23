@@ -56,8 +56,7 @@ class RegistrationInfolist
                             ->badge()
                             ->columnSpan(1),
                         TextEntry::make('member.full_name')
-                            ->label(fn (Registration $record): string =>
-                                $record->isVentaEspecial() ? 'Comprador' : 'Participante'
+                            ->label(fn (Registration $record): string => $record->isVentaEspecial() ? 'Comprador' : 'Participante'
                             )
                             ->state(function (Registration $record): ?string {
                                 $member = $record->member;
@@ -72,6 +71,7 @@ class RegistrationInfolist
                                     return $member->member_number_formatted
                                         .' · '.$member->full_name;
                                 }
+
                                 return $member->full_name;
                             })
                             ->placeholder('—')
@@ -83,14 +83,14 @@ class RegistrationInfolist
                                 if (! $sponsor) {
                                     return null;
                                 }
+
                                 return filled($sponsor->member_number_formatted)
                                     ? $sponsor->member_number_formatted
                                         .' · '.$sponsor->full_name
                                     : $sponsor->full_name;
                             })
                             ->placeholder('—')
-                            ->visible(fn (Registration $record): bool =>
-                                $record->registration_type === RegistrationType::Acompanante
+                            ->visible(fn (Registration $record): bool => $record->registration_type === RegistrationType::Acompanante
                             )
                             ->columnSpanFull(),
                         TextEntry::make('status')

@@ -4,19 +4,19 @@ namespace App\Filament\Resources\Quotas\Pages;
 
 use App\Enums\QuotaStatus;
 use App\Filament\Resources\Quotas\QuotaResource;
+use App\Models\Association;
 use App\Models\Member;
 use App\Models\Quota;
 use App\Models\QuotaType;
+use App\Services\AssociationClock;
 use App\Services\QuotaPeriodService;
 use App\Services\QuotaTypeResolver;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\CreateRecord;
-use Illuminate\Validation\ValidationException;
-use App\Models\Association;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
-use App\Services\AssociationClock;
+use Illuminate\Validation\ValidationException;
 
 class CreateQuota extends CreateRecord
 {
@@ -73,8 +73,7 @@ class CreateQuota extends CreateRecord
             )
         ) {
             throw ValidationException::withMessages([
-                'data.payment_method' =>
-                    'El método de pago seleccionado no está habilitado.',
+                'data.payment_method' => 'El método de pago seleccionado no está habilitado.',
             ]);
         }
         $this->ensureUniquePeriod($data);

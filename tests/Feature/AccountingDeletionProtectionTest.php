@@ -3,11 +3,12 @@
 use App\Enums\MemberType;
 use App\Enums\PaymentPeriod;
 use App\Enums\QuotaStatus;
+use App\Enums\RegistrationStatus;
 use App\Enums\RegistrationType;
 use App\Enums\TransactionSourceType;
 use App\Enums\TransactionType;
-use App\Filament\Resources\Members\MemberResource;
 use App\Filament\Resources\Events\EventResource;
+use App\Filament\Resources\Members\MemberResource;
 use App\Filament\Resources\Transactions\TransactionResource;
 use App\Models\Association;
 use App\Models\Event;
@@ -218,7 +219,6 @@ test('un evento con inscripciones no puede eliminarse', function () {
     ]);
 });
 
-
 test('una inscripcion cancelada sigue protegiendo al evento y al participante', function () {
     $registration = deletionAuditRegistration()->refresh();
 
@@ -226,13 +226,13 @@ test('una inscripcion cancelada sigue protegiendo al evento y al participante', 
     $event = $registration->event;
 
     $registration->update([
-        'status' => \App\Enums\RegistrationStatus::Cancelada,
+        'status' => RegistrationStatus::Cancelada,
     ]);
 
     $registration->refresh();
 
     expect($registration->status)
-        ->toBe(\App\Enums\RegistrationStatus::Cancelada);
+        ->toBe(RegistrationStatus::Cancelada);
 
     expect(MemberResource::canDelete($member))->toBeFalse()
         ->and(EventResource::canDelete($event))->toBeFalse();
@@ -255,12 +255,11 @@ test('una inscripcion cancelada sigue protegiendo al evento y al participante', 
 
     $this->assertDatabaseHas('registrations', [
         'id' => $registration->id,
-        'status' => \App\Enums\RegistrationStatus::Cancelada->value,
+        'status' => RegistrationStatus::Cancelada->value,
         'member_id' => $member->id,
         'event_id' => $event->id,
     ]);
 });
-
 
 test('una transaccion principal con partidas no puede eliminarse', function () {
     $parent = deletionAuditTransaction();
@@ -365,9 +364,9 @@ test('las eliminaciones masivas de registros contables no estan autorizadas', fu
 });
 
 test('una cuota pendiente o vencida con movimientos no puede eliminarse', function (
-    \App\Enums\QuotaStatus $status
+    QuotaStatus $status
 ) {
-    $member = \App\Models\Member::factory()->create();
+    $member = Member::factory()->create();
 
     $quota = deletionAuditQuota($member);
 
@@ -376,8 +375,8 @@ test('una cuota pendiente o vencida con movimientos no puede eliminarse', functi
     ]);
 
     $transaction = $quota->transactions()->create([
-        'type' => \App\Enums\TransactionType::Ingreso,
-        'source_type' => \App\Enums\TransactionSourceType::Cuota,
+        'type' => TransactionType::Ingreso,
+        'source_type' => TransactionSourceType::Cuota,
         'amount' => $quota->amount,
         'date' => now()->toDateString(),
         'description' => 'Movimiento histórico de prueba',
@@ -386,7 +385,7 @@ test('una cuota pendiente o vencida con movimientos no puede eliminarse', functi
 
     expect(fn () => $quota->delete())
         ->toThrow(
-            \Illuminate\Validation\ValidationException::class,
+            ValidationException::class,
             'No se puede eliminar una cuota con movimientos económicos asociados.'
         );
 
@@ -398,15 +397,15 @@ test('una cuota pendiente o vencida con movimientos no puede eliminarse', functi
     $this->assertDatabaseHas('transactions', [
         'id' => $transaction->id,
         'reference_id' => $quota->id,
-        'reference_type' => \App\Models\Quota::class,
+        'reference_type' => Quota::class,
     ]);
 })->with([
-    'pendiente' => [\App\Enums\QuotaStatus::Pendiente],
-    'vencida' => [\App\Enums\QuotaStatus::Vencida],
+    'pendiente' => [QuotaStatus::Pendiente],
+    'vencida' => [QuotaStatus::Vencida],
 ]);
 
 test('una cuota pendiente sin movimientos puede eliminarse mediante el modelo', function () {
-    $member = \App\Models\Member::factory()->create();
+    $member = Member::factory()->create();
 
     $quota = deletionAuditQuota($member);
 
@@ -421,54 +420,54 @@ test('una cuota pendiente sin movimientos puede eliminarse mediante el modelo', 
 });
 
 test('una instancia desactualizada no permite eliminar una cuota que ha sido pagada', function () {
-    $member = \App\Models\Member::factory()->create();
+    $member = Member::factory()->create();
 
     $quota = deletionAuditQuota($member);
 
-    $stale = \App\Models\Quota::findOrFail($quota->id);
+    $stale = Quota::findOrFail($quota->id);
 
     $quota->markAsPaid('Transferencia');
 
     expect($stale->status)
-        ->toBe(\App\Enums\QuotaStatus::Pendiente);
+        ->toBe(QuotaStatus::Pendiente);
 
     expect(fn () => $stale->delete())
         ->toThrow(
-            \Illuminate\Validation\ValidationException::class,
+            ValidationException::class,
             'No se pueden eliminar cuotas con estado Pagada o Cancelada.'
         );
 
     $this->assertDatabaseHas('quotas', [
         'id' => $quota->id,
-        'status' => \App\Enums\QuotaStatus::Pagada->value,
+        'status' => QuotaStatus::Pagada->value,
     ]);
 
     expect($quota->transactions()->count())->toBe(1);
 });
 
 test('una instancia desactualizada no permite eliminar una cuota cancelada', function () {
-    $member = \App\Models\Member::factory()->create();
+    $member = Member::factory()->create();
 
     $quota = deletionAuditQuota($member);
 
-    $stale = \App\Models\Quota::findOrFail($quota->id);
+    $stale = Quota::findOrFail($quota->id);
 
     $quota->update([
-        'status' => \App\Enums\QuotaStatus::Cancelada,
+        'status' => QuotaStatus::Cancelada,
     ]);
 
     expect($stale->status)
-        ->toBe(\App\Enums\QuotaStatus::Pendiente);
+        ->toBe(QuotaStatus::Pendiente);
 
     expect(fn () => $stale->delete())
         ->toThrow(
-            \Illuminate\Validation\ValidationException::class,
+            ValidationException::class,
             'No se pueden eliminar cuotas con estado Pagada o Cancelada.'
         );
 
     $this->assertDatabaseHas('quotas', [
         'id' => $quota->id,
-        'status' => \App\Enums\QuotaStatus::Cancelada->value,
+        'status' => QuotaStatus::Cancelada->value,
     ]);
 
     expect($quota->transactions()->exists())->toBeFalse();

@@ -6,12 +6,12 @@ use App\Services\AppVersion;
 use App\Services\DatabaseBackupBinary;
 use App\Services\DatabaseNativeConnection;
 use App\Services\UpdateHistory;
+use App\Services\UpdatePackageUrl;
 use App\Services\WebRestoreGate;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
-use App\Services\UpdatePackageUrl;
 use Symfony\Component\Process\Process;
 
 #[Signature('app:update {source : URL HTTPS o ruta local a un ZIP} {--keep-backups=3} {--no-migrate} {--no-composer} {--checksum=} {--run-id=}')]
@@ -19,9 +19,13 @@ use Symfony\Component\Process\Process;
 class AppUpdate extends Command
 {
     private const MAX_ARCHIVE_BYTES = 268435456;
+
     private const MAX_ENTRY_BYTES = 268435456;
+
     private const MAX_EXPANDED_BYTES = 2147483648;
+
     private const MAX_ENTRIES = 20000;
+
     private const MAX_PATH_NODES = 50000;
 
     private array $environment = [];
@@ -629,7 +633,7 @@ class AppUpdate extends Command
                     if (! chmod($target, 0600) || stream_copy_to_stream($in, $out, $stat['size'] + 1) !== $stat['size'] || ! fflush($out)) {
                         throw new \RuntimeException('Extracción incompleta: '.$relative);
                     }
-                    if (hash_file('crc32b', $target) !== sprintf('%08x', $stat['crc'] & 0xffffffff)) {
+                    if (hash_file('crc32b', $target) !== sprintf('%08x', $stat['crc'] & 0xFFFFFFFF)) {
                         throw new \RuntimeException('CRC incorrecto en ZIP: '.$relative);
                     }
                 } finally {
@@ -731,6 +735,7 @@ class AppUpdate extends Command
                         // macOS may expose the same spelling in decomposed form.
                         if (class_exists(\Normalizer::class) && \Normalizer::normalize($existing) === \Normalizer::normalize($part) && file_exists($path.'/'.$part)) {
                             $matched = true;
+
                             continue;
                         }
                         throw new \RuntimeException('Destino con nombre ambiguo: '.$relative);

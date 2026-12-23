@@ -5,11 +5,11 @@ namespace App\Http\Controllers;
 use App\Enums\PdfEngine;
 use App\Models\Association;
 use App\Models\Quota;
+use App\Services\AssociationClock;
 use App\Services\PdfService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\View;
-use App\Services\AssociationClock;
 
 class QuotaReceiptController extends Controller
 {

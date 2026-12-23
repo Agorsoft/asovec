@@ -18,6 +18,7 @@ final class FullBackup
             return null;
         }
         $path = $this->backups->directory().'/'.$name;
+
         return ! is_link($path) && is_file($path) && filesize($path) > 0 ? $path : null;
     }
 
@@ -31,6 +32,7 @@ final class FullBackup
             }
         }
         usort($files, fn ($a, $b) => [$b['date'], $b['name']] <=> [$a['date'], $a['name']]);
+
         return $files;
     }
 
@@ -41,6 +43,7 @@ final class FullBackup
             if ($path === null) {
                 throw new BackupSafetyException('Copia ZIP inexistente.');
             }
+
             return FullBackupArchive::verify($path, DatabaseBackupManifest::key());
         });
     }
@@ -49,6 +52,7 @@ final class FullBackup
     {
         return $this->backups->exclusive(function () use ($name): bool {
             $path = $this->path($name);
+
             return $path !== null && unlink($path);
         });
     }
@@ -165,6 +169,7 @@ final class FullBackup
                         || file_exists($directory.'/'.$name) || ! rename($partial, $directory.'/'.$name)) {
                         throw new BackupSafetyException('No se pudo verificar y publicar la copia completa.');
                     }
+
                     return $name;
                 } finally {
                     if (is_file($partial)) {
@@ -188,6 +193,7 @@ final class FullBackup
         if (config('filesystems.disks.'.$disk.'.driver') !== 'local' || rtrim((string) config('filesystems.disks.'.$disk.'.root'), '/') !== $expected) {
             throw new BackupSafetyException('La configuración de almacenamiento no coincide con los discos locales admitidos.');
         }
+
         return $expected;
     }
 }

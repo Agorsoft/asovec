@@ -17,11 +17,13 @@ final class RunWebAppUpdate extends Command
             return self::FAILURE;
         }
         $id = (string) $this->argument('id');
+
         return $updates->run($id, function (string $source, ?string $checksum) use ($id): int {
             $args = ['source' => $source, '--run-id' => $id];
             if ($checksum !== null) {
                 $args['--checksum'] = $checksum;
             }
+
             return $this->call('app:update', $args);
         });
     }

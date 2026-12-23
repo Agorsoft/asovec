@@ -708,7 +708,6 @@ test('accion de editar inscripcion permite confirmar', function () {
         ->and($registration->paid_at)->not()->toBeNull();
 });
 
-
 test('la inscripcion permite imprimir justificantes segun su situacion contable', function () {
     $this->actingAs(User::factory()->create(['is_admin' => true]));
 
@@ -806,7 +805,6 @@ test('la inscripcion permite imprimir justificantes segun su situacion contable'
         ]))->assertOk();
     }
 });
-
 
 test('inscripcion duplicada muestra notificacion de error', function () {
     $this->actingAs(User::factory()->create(['is_admin' => true]));

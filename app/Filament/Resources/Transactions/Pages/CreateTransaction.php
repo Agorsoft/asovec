@@ -2,11 +2,11 @@
 
 namespace App\Filament\Resources\Transactions\Pages;
 
+use App\Enums\TransactionSourceType;
 use App\Filament\Resources\Transactions\TransactionResource;
+use App\Models\Association;
 use Filament\Actions\Action;
 use Filament\Resources\Pages\CreateRecord;
-use App\Enums\TransactionSourceType;
-use App\Models\Association;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 
@@ -20,6 +20,7 @@ class CreateTransaction extends CreateRecord
     {
         return parent::getCreateAnotherFormAction()->hidden();
     }
+
     protected function mutateFormDataBeforeCreate(array $data): array
     {
         $data['source_type'] = TransactionSourceType::Manual->value;
@@ -39,5 +40,4 @@ class CreateTransaction extends CreateRecord
             return parent::handleRecordCreation($data);
         });
     }
-
 }

@@ -3,11 +3,11 @@
 use App\Http\Controllers\AssociationSepaMandateController;
 use App\Http\Controllers\ConsentSheetController;
 use App\Http\Controllers\DatabaseBackupDownloadController;
-use App\Http\Controllers\FullBackupController;
-use App\Http\Controllers\FullBackupImportController;
 use App\Http\Controllers\DatabaseRestoreStartController;
 use App\Http\Controllers\DocumentTemplateGenerateController;
 use App\Http\Controllers\ExternalSqlBackupController;
+use App\Http\Controllers\FullBackupController;
+use App\Http\Controllers\FullBackupImportController;
 use App\Http\Controllers\HelpPdfController;
 use App\Http\Controllers\InstallerController;
 use App\Http\Controllers\LabelPrintController;
@@ -15,12 +15,12 @@ use App\Http\Controllers\MemberImportDownloadController;
 use App\Http\Controllers\MemberPhotoController;
 use App\Http\Controllers\QuotaReceiptController;
 use App\Http\Controllers\RegistrationReceiptController;
+use App\Http\Controllers\TransactionReceiptController;
 use App\Http\Controllers\UpdateStatusController;
 use App\Http\Middleware\AuthorizeDocumentAccess;
 use App\Http\Middleware\SyncDailyStatuses;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
-use App\Http\Controllers\TransactionReceiptController;
 
 // Si la aplicación no está instalada, redirigimos todas las peticiones
 // al instalador (excepto las rutas de instalador mismas).

@@ -22,6 +22,7 @@ final class UpdatePackageUrl
             || ! str_ends_with(strtolower($parts['path'] ?? ''), '.zip')) {
             throw new RuntimeException('Use una URL HTTPS pública directa a un ZIP, sin credenciales, parámetros ni redirecciones.');
         }
+
         return $host;
     }
 
@@ -37,6 +38,7 @@ final class UpdatePackageUrl
                 throw new RuntimeException('La URL de actualización no puede apuntar a una red privada o reservada.');
             }
         }
+
         return $addresses[0];
     }
 
@@ -76,6 +78,7 @@ final class UpdatePackageUrl
                     $length = strlen($chunk);
                     if ($length > $maxBytes - $bytes) {
                         $tooLarge = true;
+
                         return 0;
                     }
                     if (fwrite($out, $chunk) !== $length) {
@@ -83,6 +86,7 @@ final class UpdatePackageUrl
                     }
                     hash_update($hash, $chunk);
                     $bytes += $length;
+
                     return $length;
                 },
             ];

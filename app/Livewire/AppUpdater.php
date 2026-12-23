@@ -2,9 +2,9 @@
 
 namespace App\Livewire;
 
-use App\Services\WebAppUpdate;
 use App\Services\AppVersion;
 use App\Services\UpdateHistory;
+use App\Services\WebAppUpdate;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;

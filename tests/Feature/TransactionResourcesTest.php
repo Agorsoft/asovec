@@ -3,14 +3,15 @@
 use App\Enums\TransactionSourceType;
 use App\Enums\TransactionType;
 use App\Filament\Resources\Transactions\Pages\CreateTransaction;
+use App\Filament\Resources\Transactions\Pages\EditTransaction;
 use App\Filament\Resources\Transactions\Pages\ListTransactions;
 use App\Filament\Resources\Transactions\TransactionResource;
 use App\Models\Association;
+use App\Models\Quota;
 use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
-use App\Filament\Resources\Transactions\Pages\EditTransaction;
 
 uses(RefreshDatabase::class);
 
@@ -182,7 +183,7 @@ test('no se puede manipular el origen de una transaccion manual', function () {
             'description' => 'Intento de manipulación',
         ])
         ->set('data.source_type', TransactionSourceType::Cuota->value)
-        ->set('data.reference_type', \App\Models\Quota::class)
+        ->set('data.reference_type', Quota::class)
         ->set('data.reference_id', 999)
         ->set('data.parent_transaction_id', 999)
         ->set('data.category_id', 999)
@@ -225,7 +226,7 @@ test('editar una transaccion manual no permite cambiar su origen', function () {
             'amount' => '45.50',
         ])
         ->set('data.source_type', TransactionSourceType::Cuota->value)
-        ->set('data.reference_type', \App\Models\Quota::class)
+        ->set('data.reference_type', Quota::class)
         ->set('data.reference_id', 999)
         ->set('data.parent_transaction_id', 999)
         ->call('save')
@@ -372,7 +373,7 @@ test('un fallo al guardar una transaccion manual no consume numeracion', functio
     Transaction::creating(function (Transaction $transaction) use (&$simulateFailure): void {
         if ($simulateFailure
             && $transaction->source_type === TransactionSourceType::Manual) {
-            throw new \RuntimeException('Fallo de guardado simulado');
+            throw new RuntimeException('Fallo de guardado simulado');
         }
     });
 
@@ -387,7 +388,7 @@ test('un fallo al guardar una transaccion manual no consume numeracion', functio
             ])
             ->call('create')
         )->toThrow(
-            \RuntimeException::class,
+            RuntimeException::class,
             'Fallo de guardado simulado'
         );
     } finally {

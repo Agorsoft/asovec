@@ -6,6 +6,7 @@ use App\Enums\PaymentMethod;
 use App\Enums\PaymentPeriod;
 use App\Filament\Components\IbanInput;
 use App\Filament\Resources\Associations\AssociationResource;
+use App\Models\Association;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\CheckboxList;
@@ -136,7 +137,7 @@ class SetupAssociation extends CreateRecord
                                         ->default('{Y:2}-{N:4}')
                                         ->required()
                                         ->maxLength(255)
-                                        ->regex(\App\Models\Association::RECEIPT_NUMBER_MASK_PATTERN),
+                                        ->regex(Association::RECEIPT_NUMBER_MASK_PATTERN),
                                     TextInput::make('last_member_number')
                                         ->label('Último número de socio')
                                         ->integer()

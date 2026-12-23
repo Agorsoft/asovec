@@ -12,6 +12,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
+use Illuminate\Validation\ValidationException;
 
 class DirectSaleForm
 {
@@ -110,7 +111,7 @@ class DirectSaleForm
                 $isMember ? max(0, (int) $get('companion_quantity')) : 0,
                 max(0, (int) $get('non_member_quantity'))
             );
-        } catch (\Illuminate\Validation\ValidationException $exception) {
+        } catch (ValidationException $exception) {
             $set('amount', null);
             $set('surcharge_amount', null);
             $set('discount_amount', null);

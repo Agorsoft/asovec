@@ -5,13 +5,18 @@ use App\Enums\PaymentPeriod;
 use App\Enums\QuotaStatus;
 use App\Enums\TransactionSourceType;
 use App\Enums\TransactionType;
+use App\Filament\Resources\Quotas\Pages\ListQuotas;
 use App\Models\Association;
 use App\Models\Member;
 use App\Models\Quota;
 use App\Models\QuotaType;
 use App\Models\Transaction;
+use App\Models\User;
+use App\Services\TransactionReceiptService;
+use App\Services\TransactionRelationsService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
+use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
 
@@ -134,13 +139,13 @@ test('un fallo contable revierte el cobro completo', function () {
     Transaction::creating(function (Transaction $transaction) use (&$simulateFailure): void {
         if ($simulateFailure
             && $transaction->source_type === TransactionSourceType::Cuota) {
-            throw new \RuntimeException('Fallo contable simulado');
+            throw new RuntimeException('Fallo contable simulado');
         }
     });
 
     try {
         expect(fn () => $this->quota->markAsPaid('Transferencia'))
-            ->toThrow(\RuntimeException::class, 'Fallo contable simulado');
+            ->toThrow(RuntimeException::class, 'Fallo contable simulado');
     } finally {
         $simulateFailure = false;
     }
@@ -251,7 +256,7 @@ test('un fallo al generar la devolucion revierte la cancelacion', function () {
     Transaction::creating(function (Transaction $transaction) use (&$simulateFailure): void {
         if ($simulateFailure
             && $transaction->source_type === TransactionSourceType::ReembolsoCuota) {
-            throw new \RuntimeException('Fallo de devolución simulado');
+            throw new RuntimeException('Fallo de devolución simulado');
         }
     });
 
@@ -259,7 +264,7 @@ test('un fallo al generar la devolucion revierte la cancelacion', function () {
         expect(fn () => $this->quota->update([
             'status' => QuotaStatus::Cancelada,
         ]))->toThrow(
-            \RuntimeException::class,
+            RuntimeException::class,
             'Fallo de devolución simulado'
         );
     } finally {
@@ -358,7 +363,7 @@ test('una cuota pendiente no permite cambiar de socio', function () {
 });
 test('las cuotas canceladas se ocultan por defecto pero se pueden consultar', function () {
     $this->actingAs(
-        \App\Models\User::factory()->create([
+        User::factory()->create([
             'is_admin' => true,
         ])
     );
@@ -377,8 +382,8 @@ test('las cuotas canceladas se ocultan por defecto pero se pueden consultar', fu
         'due_date' => now()->addDays(10)->toDateString(),
     ]);
 
-    \Livewire\Livewire::test(
-        \App\Filament\Resources\Quotas\Pages\ListQuotas::class
+    Livewire::test(
+        ListQuotas::class
     )
         ->assertCanSeeTableRecords([$pending])
         ->assertCanNotSeeTableRecords([$this->quota])
@@ -390,7 +395,7 @@ test('las cuotas canceladas se ocultan por defecto pero se pueden consultar', fu
 });
 test('desde transacciones se pueden imprimir cobros y devoluciones de cuotas', function () {
     $this->actingAs(
-        \App\Models\User::factory()->create([
+        User::factory()->create([
             'is_admin' => true,
         ])
     );
@@ -407,7 +412,7 @@ test('desde transacciones se pueden imprimir cobros y devoluciones de cuotas', f
         'recipient' => 'member',
     ] as $format => $expected) {
         expect(
-            \App\Services\TransactionReceiptService::url(
+            TransactionReceiptService::url(
                 $income,
                 $format
             )
@@ -434,7 +439,7 @@ test('desde transacciones se pueden imprimir cobros y devoluciones de cuotas', f
         'recipient' => 'refund_member',
     ] as $format => $expected) {
         expect(
-            \App\Services\TransactionReceiptService::url(
+            TransactionReceiptService::url(
                 $refund,
                 $format
             )
@@ -446,7 +451,7 @@ test('desde transacciones se pueden imprimir cobros y devoluciones de cuotas', f
 });
 test('un ingreso de cuota y su devolucion permiten navegacion bidireccional', function () {
     $this->actingAs(
-        \App\Models\User::factory()->create([
+        User::factory()->create([
             'is_admin' => true,
         ])
     );
@@ -466,10 +471,10 @@ test('un ingreso de cuota y su devolucion permiten navegacion bidireccional', fu
         ->sole();
 
     $relatedIncome =
-        \App\Services\TransactionRelationsService::related($refund);
+        TransactionRelationsService::related($refund);
 
     $relatedRefund =
-        \App\Services\TransactionRelationsService::related($income);
+        TransactionRelationsService::related($income);
 
     expect($relatedIncome)->toHaveCount(1)
         ->and($relatedIncome->first()->id)->toBe($income->id)
@@ -478,7 +483,7 @@ test('un ingreso de cuota y su devolucion permiten navegacion bidireccional', fu
 });
 test('un ingreso sin devolucion no tiene movimientos relacionados', function () {
     $this->actingAs(
-        \App\Models\User::factory()->create([
+        User::factory()->create([
             'is_admin' => true,
         ])
     );
@@ -488,12 +493,12 @@ test('un ingreso sin devolucion no tiene movimientos relacionados', function () 
     $income = $this->quota->transactions()->sole();
 
     expect(
-        \App\Services\TransactionRelationsService::related($income)
+        TransactionRelationsService::related($income)
     )->toHaveCount(0);
 });
 test('una devolucion con referencia inexistente no genera un enlace incorrecto', function () {
     $this->actingAs(
-        \App\Models\User::factory()->create([
+        User::factory()->create([
             'is_admin' => true,
         ])
     );
@@ -514,12 +519,12 @@ test('una devolucion con referencia inexistente no genera un enlace incorrecto',
     ]);
 
     expect(
-        \App\Services\TransactionRelationsService::related($refund)
+        TransactionRelationsService::related($refund)
     )->toHaveCount(0);
 });
 test('una devolucion no puede enlazar con el ingreso de otra cuota', function () {
     $this->actingAs(
-        \App\Models\User::factory()->create([
+        User::factory()->create([
             'is_admin' => true,
         ])
     );
@@ -553,16 +558,16 @@ test('una devolucion no puede enlazar con el ingreso de otra cuota', function ()
     ]);
 
     expect(
-        \App\Services\TransactionRelationsService::related($refund)
+        TransactionRelationsService::related($refund)
     )->toHaveCount(0);
 
     expect(
-        \App\Services\TransactionRelationsService::related($otherIncome)
+        TransactionRelationsService::related($otherIncome)
     )->toHaveCount(0);
 });
 test('consultar movimientos relacionados no modifica datos contables', function () {
     $this->actingAs(
-        \App\Models\User::factory()->create([
+        User::factory()->create([
             'is_admin' => true,
         ])
     );
@@ -576,20 +581,18 @@ test('consultar movimientos relacionados no modifica datos contables', function 
     $original = $this->quota->transactions()
         ->orderBy('id')
         ->get()
-        ->map(fn (Transaction $record): array =>
-            $record->getAttributes()
+        ->map(fn (Transaction $record): array => $record->getAttributes()
         )
         ->all();
 
     foreach ($this->quota->transactions()->get() as $transaction) {
-        \App\Services\TransactionRelationsService::related($transaction);
+        TransactionRelationsService::related($transaction);
     }
 
     $after = $this->quota->transactions()
         ->orderBy('id')
         ->get()
-        ->map(fn (Transaction $record): array =>
-            $record->getAttributes()
+        ->map(fn (Transaction $record): array => $record->getAttributes()
         )
         ->all();
 

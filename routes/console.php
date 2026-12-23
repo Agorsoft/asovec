@@ -5,18 +5,17 @@ use App\Enums\MemberType;
 use App\Enums\QuotaStatus;
 use App\Models\Association;
 use App\Models\Member;
+use App\Services\AssociationClock;
 use App\Services\WebRestoreGate;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
-use Illuminate\Support\Facades\Schedule;
-use App\Services\AssociationClock;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Schedule;
 use Illuminate\Support\Facades\Schema;
 
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
-
 
 Artisan::command('members:sync-last-number', function () {
     return WebRestoreGate::writer(function () {
@@ -61,7 +60,6 @@ Artisan::command('members:apply-overdue-baja', function () {
     });
 })->purpose('Da de baja a los socios Pendientes que han superado la fecha límite de su cuota');
 
-
 $scheduleLocalDaily = function (
     string $command,
     string $time
@@ -89,10 +87,10 @@ $scheduleLocalDaily = function (
                 return false;
             }
 
-            $completedKey = 'local_daily_' . hash(
+            $completedKey = 'local_daily_'.hash(
                 'sha256',
-                $command . '|' .
-                $localNow->getTimezone()->getName() . '|' .
+                $command.'|'.
+                $localNow->getTimezone()->getName().'|'.
                 $localNow->toDateString()
             );
 

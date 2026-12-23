@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Members;
 
+use App\Filament\Resources\Members\Pages\ConvertNonMember;
 use App\Filament\Resources\Members\Pages\CreateMember;
 use App\Filament\Resources\Members\Pages\EditMember;
 use App\Filament\Resources\Members\Pages\EditNonMember;
@@ -22,7 +23,6 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
 use UnitEnum;
-use App\Filament\Resources\Members\Pages\ConvertNonMember;
 
 class MemberResource extends Resource
 {

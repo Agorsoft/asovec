@@ -4,7 +4,9 @@ namespace App\Filament\Resources\Quotas\Schemas;
 
 use App\Enums\MemberStatus;
 use App\Enums\QuotaStatus;
+use App\Models\Association;
 use App\Models\Member;
+use App\Models\Quota;
 use App\Models\QuotaType;
 use App\Services\QuotaPeriodService;
 use App\Services\QuotaTypeResolver;
@@ -16,8 +18,6 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
-use App\Models\Quota;
-use App\Models\Association;
 
 class QuotaForm
 {
@@ -73,6 +73,7 @@ class QuotaForm
                                         'member_payment_method_badge',
                                         $record->payment_method ?: 'Sin método registrado'
                                     );
+
                                     return;
                                 }
                                 self::syncQuotaContext(
@@ -103,8 +104,7 @@ class QuotaForm
                             ->searchable()
                             ->preload()
                             ->required()
-                            ->disabled(fn (Get $get, ?Quota $record): bool =>
-                                self::isClosed($record) || ! filled($get('member_id'))
+                            ->disabled(fn (Get $get, ?Quota $record): bool => self::isClosed($record) || ! filled($get('member_id'))
                             )
                             ->visible(fn (Get $get): bool => filled($get('member_id')))
                             ->helperText(fn (Get $get): ?string => filled($get('member_id')) && ! QuotaTypeResolver::hasAvailableTypes(self::currentQuotaTypeId($get))
@@ -150,26 +150,21 @@ class QuotaForm
                             ->default('Selecciona un socio')
                             ->readOnly()
                             ->dehydrated(false)
-                            ->visible(fn (?Quota $record): bool =>
-                                ! self::isClosed($record)
+                            ->visible(fn (?Quota $record): bool => ! self::isClosed($record)
                             )
                             ->columnSpan(1),
 
                         Select::make('payment_method')
                             ->label('Método de pago de la cuota')
-                            ->options(fn (): array =>
-                                Association::paymentMethodOptions()
+                            ->options(fn (): array => Association::paymentMethodOptions()
                             )
                             ->native(false)
-                            ->disabled(fn (Get $get, ?Quota $record): bool =>
-                                self::isClosed($record)
+                            ->disabled(fn (Get $get, ?Quota $record): bool => self::isClosed($record)
                                 || ! filled($get('member_id'))
                             )
-                            ->visible(fn (?Quota $record): bool =>
-                                ! self::isClosed($record)
+                            ->visible(fn (?Quota $record): bool => ! self::isClosed($record)
                             )
-                            ->required(fn (Get $get): bool =>
-                                $get('status') === QuotaStatus::Pagada->value
+                            ->required(fn (Get $get): bool => $get('status') === QuotaStatus::Pagada->value
                             )
                             ->helperText(
                                 'No modifica el método habitual del socio.'
@@ -179,13 +174,11 @@ class QuotaForm
                         TextInput::make('registered_payment_method')
                             ->label('Método de pago registrado')
                             ->afterStateHydrated(
-                                fn (TextInput $component, ?Quota $record) =>
-                                    $component->state($record?->payment_method)
+                                fn (TextInput $component, ?Quota $record) => $component->state($record?->payment_method)
                             )
                             ->readOnly()
                             ->dehydrated(false)
-                            ->visible(fn (?Quota $record): bool =>
-                                self::isClosed($record)
+                            ->visible(fn (?Quota $record): bool => self::isClosed($record)
                             )
                             ->columnSpanFull(),
 

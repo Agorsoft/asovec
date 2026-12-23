@@ -9,6 +9,7 @@ use App\Models\Association;
 use App\Models\Member;
 use App\Models\Quota;
 use App\Models\QuotaType;
+use App\Services\AssociationClock;
 use App\Services\QuotaPeriodService;
 use App\Services\QuotaTypeResolver;
 use Filament\Actions\Action;
@@ -18,7 +19,6 @@ use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\ValidationException;
-use App\Services\AssociationClock;
 
 class EditQuota extends EditRecord
 {
@@ -57,6 +57,7 @@ class EditQuota extends EditRecord
                         ->options(fn (): array => Association::paymentMethodOptions())
                         ->default(function (): ?string {
                             $method = $this->record->payment_method;
+
                             return filled($method)
                                 && array_key_exists(
                                     $method,
@@ -198,8 +199,7 @@ class EditQuota extends EditRecord
             )
         ) {
             throw ValidationException::withMessages([
-                'data.payment_method' =>
-                    'El método de pago seleccionado no está habilitado.',
+                'data.payment_method' => 'El método de pago seleccionado no está habilitado.',
             ]);
         }
         $this->ensureUniquePeriod($record, $data);

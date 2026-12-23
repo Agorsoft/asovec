@@ -288,6 +288,7 @@ namespace {
         public object $attributes;
 
         public bool $direct = false;
+
         public string $route = 'asovec/sql/restaurar';
 
         public function __construct()
@@ -689,7 +690,9 @@ namespace {
             $attempt = bin2hex(random_bytes(16));
             $GLOBALS['state'] = 'ZIP prior before publication failure';
             $GLOBALS['direct_status_token'] = $web::directCapability('asovec-sql-import-'.$attempt, 'zip-web:test-admin', $attempt);
-            $token = $web->runDirect($stage, 'RESTAURAR isolated_test', 'zip-web:test-admin', $attempt, $endSession, function () { throw new BackupSafetyException('simulated file publication failure'); });
+            $token = $web->runDirect($stage, 'RESTAURAR isolated_test', 'zip-web:test-admin', $attempt, $endSession, function () {
+                throw new BackupSafetyException('simulated file publication failure');
+            });
             check($web::status($token)['phase'] === 'rolled_back' && $GLOBALS['state'] === 'ZIP prior before publication failure' && ! $b->hasPendingRestore() && ! $gate::active(), 'ZIP publication failure recovers preventive SQL');
         } finally {
             unset($GLOBALS['stage_owner']);

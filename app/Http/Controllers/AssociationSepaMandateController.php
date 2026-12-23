@@ -3,8 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\Association;
-use Illuminate\View\View;
 use App\Services\AssociationClock;
+use Illuminate\View\View;
 
 class AssociationSepaMandateController extends Controller
 {

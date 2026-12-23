@@ -12,6 +12,7 @@ use App\Models\Association;
 use App\Models\Event;
 use App\Models\Member;
 use App\Models\Registration;
+use App\Services\DirectSaleService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\Process\Process;
@@ -73,6 +74,7 @@ function snapshot(int $eventId, int $registrationId): array
 {
     $event = Event::findOrFail($eventId);
     $r = $registrationId ? Registration::findOrFail($registrationId) : null;
+
     return [
         'event_status' => $event->status->value,
         'sequence' => (int) $event->last_registration_sequence,
@@ -160,6 +162,7 @@ function waitLock(Process $process, int $workerId): void
         $observations = $found ? $observations + 1 : 0;
         if ($observations >= 2) {
             echo "Proceso B: consulta FOR UPDATE observada.\n";
+
             return;
         }
         usleep(100000);
@@ -219,6 +222,7 @@ function assertSale(Registration $record, array $quantities, RegistrationStatus 
     if ($status !== RegistrationStatus::Confirmada) {
         check($r->transactions()->count() === 0 && $r->paid_at === null, 'Movimiento o fecha de pago inesperados.');
     }
+
     return $r;
 }
 
@@ -232,7 +236,7 @@ function assertEvent(Event $event, int $count, int $sequence): void
 
 function assertRemaining(Event $event, Member $member, int $m, int $c): void
 {
-    $remaining = \App\Services\DirectSaleService::remaining($event->fresh(), $member->fresh());
+    $remaining = DirectSaleService::remaining($event->fresh(), $member->fresh());
     check($remaining === ['member_quantity' => $m, 'companion_quantity' => $c], 'Cupo restante incorrecto.');
     echo "Cupo restante: socio={$m}; acompañante={$c}.\n";
 }

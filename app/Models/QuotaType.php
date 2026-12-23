@@ -3,9 +3,9 @@
 namespace App\Models;
 
 use App\Enums\PaymentPeriod;
+use App\Enums\QuotaStatus;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use App\Enums\QuotaStatus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
@@ -42,8 +42,7 @@ class QuotaType extends Model
     {
         Validator::make(
             [
-                'default_amount' =>
-                    $this->getAttributes()['default_amount'] ?? null,
+                'default_amount' => $this->getAttributes()['default_amount'] ?? null,
             ],
             [
                 'default_amount' => [
@@ -75,8 +74,7 @@ class QuotaType extends Model
                 $this->getOriginal('default_amount')) {
 
                 throw ValidationException::withMessages([
-                    'default_amount' =>
-                        'El importe del tipo de cuota ha cambiado. Recarga la página antes de continuar.',
+                    'default_amount' => 'El importe del tipo de cuota ha cambiado. Recarga la página antes de continuar.',
                 ]);
             }
 

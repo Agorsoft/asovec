@@ -11,6 +11,7 @@ use App\Mail\QuotaPendingNoticeMail;
 use App\Models\Association;
 use App\Models\Member;
 use App\Models\Quota;
+use App\Services\AssociationClock;
 use App\Services\PdfService;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
@@ -30,7 +31,6 @@ use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\HtmlString;
 use Symfony\Component\HttpFoundation\StreamedResponse;
-use App\Services\AssociationClock;
 
 class QuotasTable
 {
@@ -461,6 +461,7 @@ class QuotasTable
                                 ->options(fn (): array => Association::paymentMethodOptions())
                                 ->default(function (Quota $record): ?string {
                                     $method = $record->payment_method;
+
                                     return filled($method)
                                         && array_key_exists(
                                             $method,

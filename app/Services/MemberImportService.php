@@ -14,6 +14,7 @@ use App\Models\Quota;
 use App\Models\QuotaType;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
 class MemberImportService
@@ -215,7 +216,7 @@ class MemberImportService
 
             $customAmount = str_replace(',', '.', $customAmount);
 
-            $validator = \Illuminate\Support\Facades\Validator::make(
+            $validator = Validator::make(
                 ['custom_amount' => $customAmount],
                 [
                     'custom_amount' => [

@@ -97,8 +97,7 @@ test('una inscripcion cancelada no se puede confirmar', function () {
         'status' => RegistrationStatus::Cancelada,
     ]);
 
-    expect(fn () =>
-        $this->registration->confirm('Transferencia')
+    expect(fn () => $this->registration->confirm('Transferencia')
     )->toThrow(ValidationException::class);
 
     expect($this->registration->fresh()->status)
@@ -114,8 +113,7 @@ test('una instancia desactualizada no puede confirmar una inscripcion cancelada'
         'status' => RegistrationStatus::Cancelada,
     ]);
 
-    expect(fn () =>
-        $stale->confirm('Transferencia')
+    expect(fn () => $stale->confirm('Transferencia')
     )->toThrow(ValidationException::class);
 
     expect($this->registration->fresh()->status)
@@ -175,8 +173,7 @@ test('no se puede confirmar una inscripcion con importe desactualizado', functio
             'amount' => 30,
         ]);
 
-    expect(fn () =>
-        $stale->confirm('Transferencia')
+    expect(fn () => $stale->confirm('Transferencia')
     )->toThrow(ValidationException::class);
 
     expect($this->registration->fresh()->status)
@@ -192,8 +189,7 @@ test('un fallo al generar el desglose contable revierte la confirmacion completa
         }
     });
 
-    expect(fn () =>
-        $this->registration->confirm('Transferencia')
+    expect(fn () => $this->registration->confirm('Transferencia')
     )->toThrow(RuntimeException::class);
 
     expect($this->registration->fresh()->status)
@@ -212,10 +208,9 @@ test('una inscripcion confirmada no permite modificar sus datos historicos', fun
 
     $original = $this->registration->fresh()->getAttributes();
 
-    expect(fn () =>
-        $this->registration->update([
-            $field => $value,
-        ])
+    expect(fn () => $this->registration->update([
+        $field => $value,
+    ])
     )->toThrow(ValidationException::class);
 
     expect($this->registration->fresh()->getAttributes())
@@ -239,10 +234,9 @@ test('una inscripcion confirmada no permite modificar sus datos historicos', fun
 test('una inscripcion confirmada no puede volver a pendiente', function () {
     $this->registration->confirm('Transferencia');
 
-    expect(fn () =>
-        $this->registration->update([
-            'status' => RegistrationStatus::Pendiente,
-        ])
+    expect(fn () => $this->registration->update([
+        'status' => RegistrationStatus::Pendiente,
+    ])
     )->toThrow(ValidationException::class);
 
     expect($this->registration->fresh()->status)
@@ -261,10 +255,9 @@ test('una inscripcion cancelada no puede cambiar de estado directamente', functi
         'status' => RegistrationStatus::Cancelada,
     ]);
 
-    expect(fn () =>
-        $this->registration->update([
-            'status' => $status,
-        ])
+    expect(fn () => $this->registration->update([
+        'status' => $status,
+    ])
     )->toThrow(ValidationException::class);
 
     expect($this->registration->fresh()->status)
@@ -283,10 +276,9 @@ test('una inscripcion cancelada conserva su importe historico', function () {
         'status' => RegistrationStatus::Cancelada,
     ]);
 
-    expect(fn () =>
-        $this->registration->update([
-            'amount' => 999,
-        ])
+    expect(fn () => $this->registration->update([
+        'amount' => 999,
+    ])
     )->toThrow(ValidationException::class);
 
     expect((float) $this->registration->fresh()->amount)
@@ -311,8 +303,7 @@ test('las notas de una inscripcion cerrada se pueden modificar sin alterar la co
         ->transactions()
         ->orderBy('id')
         ->get()
-        ->map(fn (Transaction $transaction): array =>
-            $transaction->getAttributes()
+        ->map(fn (Transaction $transaction): array => $transaction->getAttributes()
         )
         ->all();
 
@@ -327,8 +318,7 @@ test('las notas de una inscripcion cerrada se pueden modificar sin alterar la co
                 ->transactions()
                 ->orderBy('id')
                 ->get()
-                ->map(fn (Transaction $transaction): array =>
-                    $transaction->getAttributes()
+                ->map(fn (Transaction $transaction): array => $transaction->getAttributes()
                 )
                 ->all()
         )->toBe($originalTransactions);
@@ -366,10 +356,9 @@ test('una instancia desactualizada no puede modificar una inscripcion ya confirm
 
     $this->registration->confirm('Transferencia');
 
-    expect(fn () =>
-        $stale->update([
-            'amount' => 99,
-        ])
+    expect(fn () => $stale->update([
+        'amount' => 99,
+    ])
     )->toThrow(ValidationException::class);
 
     expect((float) $this->registration->fresh()->amount)
@@ -388,8 +377,7 @@ test('repetir una cancelacion no duplica las devoluciones', function () {
     $original = $this->registration->transactions()
         ->orderBy('id')
         ->get()
-        ->map(fn (Transaction $transaction): array =>
-            $transaction->getAttributes()
+        ->map(fn (Transaction $transaction): array => $transaction->getAttributes()
         )
         ->all();
 
@@ -401,8 +389,7 @@ test('repetir una cancelacion no duplica las devoluciones', function () {
         $this->registration->transactions()
             ->orderBy('id')
             ->get()
-            ->map(fn (Transaction $transaction): array =>
-                $transaction->getAttributes()
+            ->map(fn (Transaction $transaction): array => $transaction->getAttributes()
             )
             ->all()
     )->toBe($original);
@@ -433,10 +420,9 @@ test('un fallo en el desglose de devolucion revierte la cancelacion individual',
         }
     });
 
-    expect(fn () =>
-        $this->registration->update([
-            'status' => RegistrationStatus::Cancelada,
-        ])
+    expect(fn () => $this->registration->update([
+        'status' => RegistrationStatus::Cancelada,
+    ])
     )->toThrow(RuntimeException::class);
 
     expect($this->registration->fresh()->status)
@@ -473,8 +459,7 @@ test('un fallo en una devolucion revierte la cancelacion completa del evento', f
     $originalTransactions = Transaction::query()
         ->orderBy('id')
         ->get()
-        ->map(fn (Transaction $transaction): array =>
-            $transaction->getAttributes()
+        ->map(fn (Transaction $transaction): array => $transaction->getAttributes()
         )
         ->all();
 
@@ -495,11 +480,10 @@ test('un fallo en una devolucion revierte la cancelacion completa del evento', f
         }
     });
 
-    expect(fn () =>
-        $this->event->update([
-            'status' => EventStatus::Cancelado,
-            'cancellation_reason' => 'Cancelacion de prueba',
-        ])
+    expect(fn () => $this->event->update([
+        'status' => EventStatus::Cancelado,
+        'cancellation_reason' => 'Cancelacion de prueba',
+    ])
     )->toThrow(RuntimeException::class);
 
     expect($refundCount)
@@ -515,8 +499,7 @@ test('un fallo en una devolucion revierte la cancelacion completa del evento', f
         Transaction::query()
             ->orderBy('id')
             ->get()
-            ->map(fn (Transaction $transaction): array =>
-                $transaction->getAttributes()
+            ->map(fn (Transaction $transaction): array => $transaction->getAttributes()
             )
             ->all()
     )->toBe($originalTransactions);
@@ -634,8 +617,7 @@ test('una inscripcion no se puede eliminar ni perder su historial contable', fun
         ->transactions()
         ->count();
 
-    expect(fn () =>
-        $this->registration->delete()
+    expect(fn () => $this->registration->delete()
     )->toThrow(ValidationException::class);
 
     expect($this->registration->fresh())
@@ -656,10 +638,9 @@ test('una inscripcion ordinaria pendiente no permite modificar sus datos origina
 ) {
     $original = $this->registration->fresh()->getAttributes();
 
-    expect(fn () =>
-        $this->registration->update([
-            $field => $value,
-        ])
+    expect(fn () => $this->registration->update([
+        $field => $value,
+    ])
     )->toThrow(ValidationException::class);
 
     expect($this->registration->fresh()->getAttributes())

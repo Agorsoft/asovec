@@ -1,7 +1,7 @@
 <?php
 
-use App\Models\Event;
 use App\Enums\EventType;
+use App\Models\Event;
 use Illuminate\Validation\ValidationException;
 
 function eventTariffFixture(

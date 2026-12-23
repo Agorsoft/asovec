@@ -2,8 +2,8 @@
 
 use App\Models\User;
 use App\Services\WebRestoreGate;
-use Illuminate\Support\Facades\File;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\File;
 
 beforeEach(function () {
     $this->oldStorage = app()->storagePath();
@@ -41,5 +41,7 @@ it('blocks direct ZIP restoration while a writer holds the shared fence', functi
         expect(is_resource($lock))->toBeTrue();
         $this->post(route('asovec.zip.start'))->assertStatus(503);
         expect(WebRestoreGate::active())->toBeFalse();
-    } finally { WebRestoreGate::unlock($lock); }
+    } finally {
+        WebRestoreGate::unlock($lock);
+    }
 });

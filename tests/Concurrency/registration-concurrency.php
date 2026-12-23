@@ -79,6 +79,7 @@ function snapshot(int $eventId, int $registrationId): array
 {
     $event = Event::findOrFail($eventId);
     $r = $registrationId ? Registration::findOrFail($registrationId) : null;
+
     return [
         'event_status' => $event->status->value,
         'sequence' => (int) $event->last_registration_sequence,
@@ -163,6 +164,7 @@ function waitLock(Process $process, int $workerId): void
         $observations = $found ? $observations + 1 : 0;
         if ($observations >= 2) {
             echo "Proceso B: consulta FOR UPDATE observada.\n";
+
             return;
         }
         usleep(100000);
@@ -218,6 +220,7 @@ function assertOne(Event $event, RegistrationStatus $status): Registration
     check($event->registrations()->count() === 1, 'Recuento de inscripciones incorrecto.');
     $r = $event->registrations()->sole();
     check($r->status === $status && $r->registration_number === $event->event_code.'-0001', 'Estado o número incorrecto.');
+
     return $r;
 }
 

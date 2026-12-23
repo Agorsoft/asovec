@@ -4,12 +4,12 @@ namespace App\Filament\Resources\Transactions\Schemas;
 
 use App\Enums\TransactionType;
 use App\Models\Transaction;
+use App\Services\TransactionBreakdownService;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\FontWeight;
 use Filament\Support\Enums\TextSize;
-use App\Services\TransactionBreakdownService;
 
 class TransactionInfolist
 {
@@ -67,8 +67,7 @@ class TransactionInfolist
                     ->schema([
                         TextEntry::make('child_breakdown')
                             ->label('Partidas')
-                            ->state(fn (Transaction $record): array =>
-                                TransactionBreakdownService::lines($record)
+                            ->state(fn (Transaction $record): array => TransactionBreakdownService::lines($record)
                             )
                             ->listWithLineBreaks()
                             ->placeholder('Sin desglose')

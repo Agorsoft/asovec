@@ -9,6 +9,7 @@ use App\Filament\Resources\Quotas\QuotaResource;
 use App\Mail\QuotaMemberReceiptMail;
 use App\Mail\QuotaPendingNoticeMail;
 use App\Models\Association;
+use App\Services\AssociationClock;
 use App\Services\PdfService;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
@@ -19,7 +20,6 @@ use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Mail;
-use App\Services\AssociationClock;
 
 class ViewQuota extends ViewRecord
 {
@@ -172,6 +172,7 @@ class ViewQuota extends ViewRecord
                         ->options(fn (): array => Association::paymentMethodOptions())
                         ->default(function (): ?string {
                             $method = $this->record->payment_method;
+
                             return filled($method)
                                 && array_key_exists(
                                     $method,

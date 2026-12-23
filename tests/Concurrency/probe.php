@@ -157,7 +157,7 @@ function probeMain(): void
     echo "Proceso A: conexión {$connectionId}\n";
     echo "Asociación ficticia: {$id}\n";
 
-    $input = new InputStream();
+    $input = new InputStream;
 
     $process = new Process([
         PHP_BINARY,

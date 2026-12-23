@@ -95,6 +95,7 @@ class DatabaseBackupsPage extends Page
             Notification::make()->title('No se pudo eliminar la copia')->danger()->send();
         }
     }
+
     public function fullBackups(): ?array
     {
         abort_unless(static::canAccess(), 403);
@@ -108,17 +109,24 @@ class DatabaseBackupsPage extends Page
     public function protectedBackups(): ?array
     {
         abort_unless(static::canAccess(), 403);
-        try { return app(ProtectedFullBackup::class)->listing(); }
-        catch (\Throwable) { return null; }
+        try {
+            return app(ProtectedFullBackup::class)->listing();
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     public function deleteProtectedBackup(string $name): void
     {
         abort_unless(static::canAccess(), 403);
         try {
-            if (! app(ProtectedFullBackup::class)->delete($name)) { throw new \RuntimeException; }
+            if (! app(ProtectedFullBackup::class)->delete($name)) {
+                throw new \RuntimeException;
+            }
             Notification::make()->title('Copia protegida eliminada')->success()->send();
-        } catch (\Throwable) { Notification::make()->title('No se pudo eliminar la copia protegida')->danger()->send(); }
+        } catch (\Throwable) {
+            Notification::make()->title('No se pudo eliminar la copia protegida')->danger()->send();
+        }
     }
 
     public function verifyFullBackup(string $name): void

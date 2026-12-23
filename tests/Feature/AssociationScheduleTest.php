@@ -9,8 +9,7 @@ use Illuminate\Support\Facades\Date;
 function localScheduledEvent(string $command): Event
 {
     return collect(app(Schedule::class)->events())
-        ->firstOrFail(fn (Event $event): bool =>
-            str_contains($event->command ?? '', $command)
+        ->firstOrFail(fn (Event $event): bool => str_contains($event->command ?? '', $command)
         );
 }
 

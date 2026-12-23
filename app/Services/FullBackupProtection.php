@@ -9,9 +9,12 @@ namespace App\Services;
  */
 final class FullBackupProtection
 {
-    public const MAGIC = "ASOVECZ1";
+    public const MAGIC = 'ASOVECZ1';
+
     public const CHUNK = 1048576;
+
     public const MAX_PLAIN = 1094713344; // ZIP archive limit, including metadata/overhead.
+
     public const MAX_ENVELOPE = self::MAX_PLAIN + 65536;
 
     public static function newCode(): string
@@ -24,6 +27,7 @@ final class FullBackupProtection
         if (! preg_match('/\A[a-fA-F0-9]{64}\z/D', $code)) {
             throw new BackupSafetyException('Introduzca el código de recuperación de 64 caracteres hexadecimales.');
         }
+
         return hex2bin($code);
     }
 
@@ -37,14 +41,18 @@ final class FullBackupProtection
         if (! function_exists('sodium_crypto_secretstream_xchacha20poly1305_init_push')) {
             throw new BackupSafetyException('La extensión PHP sodium es necesaria para las copias protegidas.');
         }
+
         return hash_hmac('sha256', 'asovec-protected-encryption-v1', self::raw($code), true);
     }
 
     public static function isProtected(string $path): bool
     {
         $f = self::input($path);
-        try { return fread($f, strlen(self::MAGIC)) === self::MAGIC; }
-        finally { fclose($f); }
+        try {
+            return fread($f, strlen(self::MAGIC)) === self::MAGIC;
+        } finally {
+            fclose($f);
+        }
     }
 
     private static function input(string $path)
@@ -52,6 +60,7 @@ final class FullBackupProtection
         if (is_link($path) || ! is_file($path) || ! is_resource($f = @fopen($path, 'rb'))) {
             throw new BackupSafetyException('Archivo de copia no regular o inaccesible.');
         }
+
         return $f;
     }
 
@@ -65,6 +74,7 @@ final class FullBackupProtection
             }
             $data .= $chunk;
         }
+
         return $data;
     }
 
@@ -89,7 +99,11 @@ final class FullBackupProtection
     private static function output(string $path, callable $operation): void
     {
         $mask = umask(0077);
-        try { $f = @fopen($path, 'xb'); } finally { umask($mask); }
+        try {
+            $f = @fopen($path, 'xb');
+        } finally {
+            umask($mask);
+        }
         if (! is_resource($f)) {
             throw new BackupSafetyException('No se pudo reservar el archivo privado sin sobrescribir.');
         }
@@ -105,7 +119,9 @@ final class FullBackupProtection
             $ok = true;
         } finally {
             fclose($f);
-            if (! $ok) { @unlink($path); }
+            if (! $ok) {
+                @unlink($path);
+            }
         }
     }
 
@@ -132,7 +148,9 @@ final class FullBackupProtection
         } finally {
             fclose($in);
             sodium_memzero($key);
-            if (isset($state)) { sodium_memzero($state); }
+            if (isset($state)) {
+                sodium_memzero($state);
+            }
         }
     }
 
@@ -167,7 +185,9 @@ final class FullBackupProtection
         } finally {
             fclose($in);
             sodium_memzero($key);
-            if (isset($state)) { sodium_memzero($state); }
+            if (isset($state)) {
+                sodium_memzero($state);
+            }
         }
     }
 }

@@ -157,7 +157,6 @@ test('A02: el vocal sin permiso de cuotas o inscripciones no llega al generador 
     }
 });
 
-
 test('A02: el vocal con permisos de consulta puede imprimir recibos y avisos', function () {
 
     Association::firstOrFail()->update([
@@ -182,15 +181,13 @@ test('A02: el vocal con permisos de consulta puede imprimir recibos y avisos', f
 
         $mock->shouldReceive('renderView')
             ->once()
-            ->withArgs(fn ($view, $data, $engine) =>
-                ($data['quota'] ?? null)?->is($quota) ?? false
+            ->withArgs(fn ($view, $data, $engine) => ($data['quota'] ?? null)?->is($quota) ?? false
             )
             ->andReturn('%PDF-audit');
 
         $mock->shouldReceive('renderView')
             ->once()
-            ->withArgs(fn ($view, $data, $engine) =>
-                ($data['registration'] ?? null)?->is($registration) ?? false
+            ->withArgs(fn ($view, $data, $engine) => ($data['registration'] ?? null)?->is($registration) ?? false
             )
             ->andReturn('%PDF-audit');
 
@@ -217,7 +214,6 @@ test('A02: el vocal con permisos de consulta puede imprimir recibos y avisos', f
         ->assertHeader('Content-Type', 'application/pdf');
 
 });
-
 
 test('A02: la impresion SEPA queda reservada a los dos tipos de administrador existentes', function () {
     $url = route('associations.sepa.print', Association::firstOrFail());

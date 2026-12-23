@@ -5,9 +5,9 @@ namespace App\Filament\Widgets;
 use App\Enums\QuotaStatus;
 use App\Filament\Resources\Quotas\QuotaResource;
 use App\Models\Quota;
+use App\Services\AssociationClock;
 use Filament\Widgets\StatsOverviewWidget as BaseWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
-use App\Services\AssociationClock;
 
 class QuotasOverviewWidget extends BaseWidget
 {

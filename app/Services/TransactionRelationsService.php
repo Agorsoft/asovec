@@ -30,14 +30,11 @@ class TransactionRelationsService
 
         if ($transaction->type === TransactionType::Ingreso) {
             $refundSource = match ($transaction->source_type) {
-                TransactionSourceType::Cuota =>
-                    TransactionSourceType::ReembolsoCuota,
+                TransactionSourceType::Cuota => TransactionSourceType::ReembolsoCuota,
 
-                TransactionSourceType::InscripcionEvento =>
-                    TransactionSourceType::ReembolsoInscripcionEvento,
+                TransactionSourceType::InscripcionEvento => TransactionSourceType::ReembolsoInscripcionEvento,
 
-                TransactionSourceType::InscripcionEspecial =>
-                    TransactionSourceType::ReembolsoEspecial,
+                TransactionSourceType::InscripcionEspecial => TransactionSourceType::ReembolsoEspecial,
 
                 default => null,
             };
@@ -55,22 +52,18 @@ class TransactionRelationsService
                 )
                 ->orderBy('id')
                 ->get()
-                ->filter(fn (Transaction $record): bool =>
-                    TransactionResource::canView($record)
+                ->filter(fn (Transaction $record): bool => TransactionResource::canView($record)
                 )
                 ->values();
         }
 
         if ($transaction->type === TransactionType::Gasto) {
             $incomeSource = match ($transaction->source_type) {
-                TransactionSourceType::ReembolsoCuota =>
-                    TransactionSourceType::Cuota,
+                TransactionSourceType::ReembolsoCuota => TransactionSourceType::Cuota,
 
-                TransactionSourceType::ReembolsoInscripcionEvento =>
-                    TransactionSourceType::InscripcionEvento,
+                TransactionSourceType::ReembolsoInscripcionEvento => TransactionSourceType::InscripcionEvento,
 
-                TransactionSourceType::ReembolsoEspecial =>
-                    TransactionSourceType::InscripcionEspecial,
+                TransactionSourceType::ReembolsoEspecial => TransactionSourceType::InscripcionEspecial,
 
                 default => null,
             };
@@ -92,8 +85,7 @@ class TransactionRelationsService
                 ->where('type', TransactionType::Ingreso->value)
                 ->where('source_type', $incomeSource->value)
                 ->get()
-                ->filter(fn (Transaction $record): bool =>
-                    TransactionResource::canView($record)
+                ->filter(fn (Transaction $record): bool => TransactionResource::canView($record)
                 )
                 ->values();
         }

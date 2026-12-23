@@ -46,8 +46,7 @@ class Transaction extends Model
         static::saving(function (self $transaction): void {
             Validator::make(
                 [
-                    'amount' =>
-                        $transaction->getAttributes()['amount'] ?? null,
+                    'amount' => $transaction->getAttributes()['amount'] ?? null,
                 ],
                 [
                     'amount' => [
@@ -70,7 +69,7 @@ class Transaction extends Model
         });
         static::deleting(function (self $transaction): void {
             if ($transaction->hasProtectedHistory()) {
-                throw \Illuminate\Validation\ValidationException::withMessages([
+                throw ValidationException::withMessages([
                     'transaction' => 'No se puede eliminar un movimiento contable protegido o con partidas relacionadas.',
                 ]);
             }
@@ -79,7 +78,7 @@ class Transaction extends Model
 
     public function hasProtectedHistory(): bool
     {
-        return $this->source_type !== \App\Enums\TransactionSourceType::Manual
+        return $this->source_type !== TransactionSourceType::Manual
             || $this->parent_transaction_id !== null
             || $this->childTransactions()->exists();
     }

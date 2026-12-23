@@ -45,6 +45,7 @@ function newMember(string $label, MemberType $type = MemberType::Socio): Member
     if ($type === MemberType::Socio) {
         $data['status'] = MemberStatus::Pendiente;
     }
+
     return Member::create($data);
 }
 
@@ -97,6 +98,7 @@ function ordinary(Event $event, Member $participant, ?Member $sponsor = null): R
 function snapshot(Event $event, Member $member, ?Quota $quota): array
 {
     $a = Association::query()->sole();
+
     return [
         'event_type' => $event->fresh()->event_type->value,
         'sequence' => (int) $event->fresh()->last_registration_sequence,
@@ -188,6 +190,7 @@ function waitLock(Process $process, int $workerId, string $table): void
         $observations = $found ? $observations + 1 : 0;
         if ($observations >= 2) {
             echo "Proceso B: consulta FOR UPDATE sobre {$table} observada.\n";
+
             return;
         }
         usleep(100000);
@@ -280,14 +283,23 @@ function runAudit(): void
         'name' => FIXTURE, 'period_type' => PaymentPeriod::Mensual->value, 'default_amount' => 60,
         'grace_days' => 0, 'refund_days' => 10, 'sort_order' => 1, 'align_period_start' => false,
     ]);
-    $m1 = newMember('UNO'); $m2 = newMember('DOS'); $m3 = newMember('TRES'); $m4 = newMember('CUATRO');
+    $m1 = newMember('UNO');
+    $m2 = newMember('DOS');
+    $m3 = newMember('TRES');
+    $m4 = newMember('CUATRO');
     $participant = newMember('PARTICIPANTE', MemberType::NoSocio);
-    $q1 = newQuota($m1, $type); $q2 = newQuota($m2, $type); $q3 = newQuota($m3, $type); $q4 = newQuota($m4, $type);
+    $q1 = newQuota($m1, $type);
+    $q2 = newQuota($m2, $type);
+    $q3 = newQuota($m3, $type);
+    $q4 = newQuota($m4, $type);
     foreach ([$q2, $q3, $q4] as $q) {
         $q->markAsPaid('Transferencia', 'PREPARACION');
     }
-    $e1 = newEvent(EventType::Venta); $e2 = newEvent(EventType::Venta); $e3 = newEvent(EventType::Venta);
-    $e4 = newEvent(EventType::Evento); $e5 = newEvent(EventType::Evento);
+    $e1 = newEvent(EventType::Venta);
+    $e2 = newEvent(EventType::Venta);
+    $e3 = newEvent(EventType::Venta);
+    $e4 = newEvent(EventType::Evento);
+    $e5 = newEvent(EventType::Evento);
 
     pair('1. Cobro de cuota antes de compra reducida', $e1, $m1, $q1,
         fn () => $q1->fresh()->markAsPaid('Transferencia', 'COBRO A'), 'sale', 'members');

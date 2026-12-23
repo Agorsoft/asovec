@@ -15,6 +15,7 @@ use App\Models\Transaction;
 use App\Models\User;
 use App\Services\TransactionReceiptService;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\View;
 
 beforeEach(function () {
     Association::factory()->create([
@@ -70,6 +71,7 @@ function registrationReceiptFixture(
     if ($cancelled) {
         $registration->refresh()->update(['status' => RegistrationStatus::Cancelada]);
     }
+
     return $registration->refresh();
 }
 
@@ -102,19 +104,28 @@ function registrationReceiptDamage(Transaction $root, string $fault): void
         ->where('id', $movement->id)->update($data);
 
     switch ($fault) {
-        case 'amount': $change($root, ['amount' => '30.01']); break;
-        case 'receipt': $change($root, ['receipt_number' => 'INCORRECTO']); break;
-        case 'method': $change($root, ['payment_method' => 'Efectivo']); break;
-        case 'source': $change($root, ['source_type' => TransactionSourceType::InscripcionEspecial->value]); break;
-        case 'base': $change($base, ['amount' => '25.01']); break;
+        case 'amount': $change($root, ['amount' => '30.01']);
+            break;
+        case 'receipt': $change($root, ['receipt_number' => 'INCORRECTO']);
+            break;
+        case 'method': $change($root, ['payment_method' => 'Efectivo']);
+            break;
+        case 'source': $change($root, ['source_type' => TransactionSourceType::InscripcionEspecial->value]);
+            break;
+        case 'base': $change($base, ['amount' => '25.01']);
+            break;
         case 'swapped':
             $change($base, ['amount' => '5.00']);
             $change($extra, ['amount' => '25.00']);
             break;
-        case 'missing': DB::table('transactions')->where('id', $extra->id)->delete(); break;
-        case 'reference': $change($extra, ['reference_id' => 999999]); break;
-        case 'root-note': $change($root, ['notes' => 'Reembolso de transacción #999999']); break;
-        case 'child-note': $change($extra, ['notes' => 'Reembolso de transacción #999999']); break;
+        case 'missing': DB::table('transactions')->where('id', $extra->id)->delete();
+            break;
+        case 'reference': $change($extra, ['reference_id' => 999999]);
+            break;
+        case 'root-note': $change($root, ['notes' => 'Reembolso de transacción #999999']);
+            break;
+        case 'child-note': $change($extra, ['notes' => 'Reembolso de transacción #999999']);
+            break;
         default: throw new InvalidArgumentException('Caso de prueba desconocido: '.$fault);
     }
 }
@@ -281,7 +292,7 @@ test('correspondencia utiliza la fecha contable de devolucion', function (bool $
 
     $dates = [];
 
-    \Illuminate\Support\Facades\View::composer([
+    View::composer([
         'documents.registrations.RegistrationRefundReceiptA4',
         'documents.registrations.RegistrationRefundReceiptA5',
     ], function ($view) use (&$dates): void {

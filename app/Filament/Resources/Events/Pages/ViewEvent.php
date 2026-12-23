@@ -2,17 +2,17 @@
 
 namespace App\Filament\Resources\Events\Pages;
 
+use App\Enums\EventStatus;
 use App\Enums\RegistrationStatus;
 use App\Filament\Resources\Events\EventResource;
 use App\Models\User;
 use App\Services\EventRegistrationCsv;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
-use Filament\Resources\Pages\ViewRecord;
-use Symfony\Component\HttpFoundation\StreamedResponse;
-use App\Enums\EventStatus;
 use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
+use Filament\Resources\Pages\ViewRecord;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ViewEvent extends ViewRecord
 {
@@ -34,8 +34,7 @@ class ViewEvent extends ViewRecord
                 ->label('Cancelar evento')
                 ->icon('heroicon-o-x-circle')
                 ->color('danger')
-                ->visible(fn (): bool =>
-                    EventResource::canEdit($this->getRecord())
+                ->visible(fn (): bool => EventResource::canEdit($this->getRecord())
                     && in_array($this->getRecord()->status, [
                         EventStatus::Abierto,
                         EventStatus::Cerrado,

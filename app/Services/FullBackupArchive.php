@@ -9,8 +9,11 @@ use ZipArchive;
 final class FullBackupArchive
 {
     public const MAX_FILES = 10000;
+
     public const MAX_TOTAL = 1073741824;
+
     public const MAX_ENTRY = 134217728;
+
     public const MAX_MANIFEST = 4194304;
 
     public static function validName(string $name): bool
@@ -25,6 +28,7 @@ final class FullBackupArchive
         }
         // Current uploaders generate ASCII names. No arbitrary folders or executable files.
         $name = '[A-Za-z0-9][A-Za-z0-9_.-]{0,239}';
+
         return match ($disk) {
             'public' => preg_match('~\Aassociations/logos/'.$name.'\.(?:jpg|jpeg|png|webp|svg)\z~iD', $path) === 1,
             'local' => preg_match('~\Adocuments/(?:templates|generated)/'.$name.'\.docx\z~iD', $path) === 1,
@@ -57,6 +61,7 @@ final class FullBackupArchive
             if ($table === 'document_templates') {
                 throw new BackupSafetyException('Una plantilla no tiene archivo asociado.');
             }
+
             return;
         }
         if (! is_string($path) || ! self::validAsset($disk, $path)
@@ -89,6 +94,7 @@ final class FullBackupArchive
         if (! is_file($candidate) || ! is_readable($candidate) || realpath($candidate) !== $candidate) {
             throw new BackupSafetyException('Falta un archivo referenciado o no se puede leer.');
         }
+
         return $candidate;
     }
 
@@ -101,6 +107,7 @@ final class FullBackupArchive
             return true;
         }
         $parts = explode('/', $name, 3);
+
         return count($parts) === 3 && $parts[0] === 'files' && self::validAsset($parts[1], $parts[2]);
     }
 
@@ -109,12 +116,14 @@ final class FullBackupArchive
         if ($key === '') {
             throw new BackupSafetyException('Falta la clave de firma.');
         }
+
         return hash_hmac('sha256', 'asovec-full-backup-v1:'.json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), $key);
     }
 
     public static function seal(array $data, #[\SensitiveParameter] string $key): string
     {
         self::validate($data);
+
         return json_encode([...$data, 'hmac' => self::signature($data, $key)], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
     }
 
@@ -133,6 +142,7 @@ final class FullBackupArchive
             throw new BackupSafetyException('Firma ZIP incorrecta.');
         }
         self::validate($data);
+
         return $data;
     }
 
@@ -259,6 +269,7 @@ final class FullBackupArchive
                 || ($native['external_sql']['format'] ?? null) !== 1) {
                 throw new BackupSafetyException('El manifiesto SQL interno no coincide con la copia ZIP.');
             }
+
             return $data;
         } finally {
             $zip->close();

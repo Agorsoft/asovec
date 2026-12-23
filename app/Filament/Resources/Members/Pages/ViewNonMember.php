@@ -35,14 +35,12 @@ class ViewNonMember extends ViewRecord
                 ->label('Pasar a Socio')
                 ->icon('heroicon-o-arrow-up-circle')
                 ->color('success')
-                ->visible(fn (): bool =>
-                    $this->record->isNoSocio()
+                ->visible(fn (): bool => $this->record->isNoSocio()
                     && MemberResource::canEdit($this->record)
                 )
-                ->url(fn (): string =>
-                    MemberResource::getUrl('convert-non-member', [
-                        'record' => $this->record,
-                    ])
+                ->url(fn (): string => MemberResource::getUrl('convert-non-member', [
+                    'record' => $this->record,
+                ])
                 ),
             Action::make('edit')
                 ->label('Editar')
@@ -50,5 +48,4 @@ class ViewNonMember extends ViewRecord
                 ->url(fn (): string => MemberResource::getUrl('edit-non-member', ['record' => $this->record])),
         ];
     }
-
 }

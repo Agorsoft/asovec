@@ -6,15 +6,15 @@ use App\Enums\MemberStatus;
 use App\Enums\QuotaStatus;
 use App\Enums\TransactionSourceType;
 use App\Enums\TransactionType;
+use App\Services\AssociationClock;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
-use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
-use App\Services\AssociationClock;
+use Illuminate\Validation\ValidationException;
 
 class Quota extends Model
 {
@@ -74,6 +74,7 @@ class Quota extends Model
         if (array_key_exists('amount', $attributes)) {
             self::validateAmount($attributes['amount']);
         }
+
         return DB::transaction(function () use ($attributes): self {
 
             $quota = new static($attributes);
@@ -86,8 +87,7 @@ class Quota extends Model
 
             if (! $quotaType || $quotaType->default_amount === null) {
                 throw ValidationException::withMessages([
-                    'quota_type_id' =>
-                        'El tipo de cuota no tiene un importe configurado.',
+                    'quota_type_id' => 'El tipo de cuota no tiene un importe configurado.',
                 ]);
             }
 
@@ -95,8 +95,7 @@ class Quota extends Model
                 && $quota->amount !== $quotaType->default_amount) {
 
                 throw ValidationException::withMessages([
-                    'amount' =>
-                        'La tarifa ha cambiado. Recarga la página antes de crear la cuota.',
+                    'amount' => 'La tarifa ha cambiado. Recarga la página antes de crear la cuota.',
                 ]);
             }
 
@@ -117,6 +116,7 @@ class Quota extends Model
         self::validateAmount(
             $this->getAttributes()['amount'] ?? null
         );
+
         return DB::transaction(function () use ($options) {
             $this->lockMemberForAccounting();
 
@@ -447,12 +447,12 @@ class Quota extends Model
     public function markAsPaid(string $paymentMethod, ?string $notes = null): void
     {
 
-            DB::transaction(function () use ($paymentMethod, $notes): void {
-                $this->lockMemberForAccounting();
+        DB::transaction(function () use ($paymentMethod, $notes): void {
+            $this->lockMemberForAccounting();
 
-                $quota = static::query()
-                    ->lockForUpdate()
-                    ->findOrFail($this->getKey());
+            $quota = static::query()
+                ->lockForUpdate()
+                ->findOrFail($this->getKey());
 
             // Repetir un cobro no debe modificar el pago original.
             if ($quota->status === QuotaStatus::Pagada) {

@@ -145,6 +145,7 @@ final class ExternalSqlDumpReader
                 $value = $this->value($sql, $offset);
                 if (in_array($name, $helpers, true)) {
                     $derived[$name] = $value;
+
                     continue;
                 }
                 if ($value === null && ! $schema[$name]['nullable']) {

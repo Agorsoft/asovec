@@ -17,13 +17,20 @@ final class ProtectedFullBackup
     /** Listing is not cryptographic verification: the recovery code is not retained. */
     public function path(string $name): ?string
     {
-        if (! self::validName($name)) { return null; }
+        if (! self::validName($name)) {
+            return null;
+        }
         $path = $this->backups->directory().'/'.$name;
         clearstatcache(true, $path);
         if (is_link($path) || ! is_file($path) || (fileperms($path) & 0777) !== 0600
-            || filesize($path) <= 36 || filesize($path) > FullBackupProtection::MAX_ENVELOPE) { return null; }
-        try { return FullBackupProtection::isProtected($path) ? $path : null; }
-        catch (\Throwable) { return null; }
+            || filesize($path) <= 36 || filesize($path) > FullBackupProtection::MAX_ENVELOPE) {
+            return null;
+        }
+        try {
+            return FullBackupProtection::isProtected($path) ? $path : null;
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     public function listing(): array
@@ -36,6 +43,7 @@ final class ProtectedFullBackup
             }
         }
         usort($files, fn ($a, $b) => [$b['date'], $b['name']] <=> [$a['date'], $a['name']]);
+
         return $files;
     }
 
@@ -43,6 +51,7 @@ final class ProtectedFullBackup
     {
         return $this->backups->exclusive(function () use ($name): bool {
             $path = $this->path($name);
+
             return $path !== null && unlink($path);
         });
     }
@@ -50,6 +59,7 @@ final class ProtectedFullBackup
     public function protect(string $name, #[\SensitiveParameter] string $code): string
     {
         $signingKey = FullBackupProtection::signingKey($code);
+
         return $this->backups->exclusive(function () use ($name, $code, $signingKey): string {
             $source = $this->full->path($name);
             if ($source === null) {
@@ -67,7 +77,9 @@ final class ProtectedFullBackup
             $zip = null;
             try {
                 $input = @fopen($source, 'rb');
-                if (! is_resource($input)) { throw new BackupSafetyException('No se pudo leer el ZIP local.'); }
+                if (! is_resource($input)) {
+                    throw new BackupSafetyException('No se pudo leer el ZIP local.');
+                }
                 try {
                     $size = fstat($input)['size'] ?? 0;
                     $hash = hash_file('sha256', $source);
@@ -75,7 +87,9 @@ final class ProtectedFullBackup
                         throw new BackupSafetyException('Tamaño o huella ZIP inválidos.');
                     }
                     FullBackupImportFiles::copyVerified($input, $copy, ['bytes' => $size, 'sha256' => $hash]);
-                } finally { fclose($input); }
+                } finally {
+                    fclose($input);
+                }
                 $manifest = FullBackupArchive::verify($copy, $localKey);
                 $zip = new ZipArchive;
                 if ($zip->open($copy, ZipArchive::CHECKCONS) !== true) {
@@ -111,10 +125,17 @@ final class ProtectedFullBackup
                 if (! @link($encrypted, $output)) {
                     throw new BackupSafetyException('No se pudo publicar la copia protegida sin sobrescribir.');
                 }
+
                 return $output;
             } finally {
-                if ($zip instanceof ZipArchive) { $zip->close(); }
-                foreach ([$copy, $encrypted, $check] as $path) { if (is_file($path) || is_link($path)) { @unlink($path); } }
+                if ($zip instanceof ZipArchive) {
+                    $zip->close();
+                }
+                foreach ([$copy, $encrypted, $check] as $path) {
+                    if (is_file($path) || is_link($path)) {
+                        @unlink($path);
+                    }
+                }
                 @rmdir($scratch);
             }
         });

@@ -120,7 +120,7 @@ $app->afterBootstrapping(
 $app->make(Kernel::class)->bootstrap();
 
 // Comprobar la conexión real, no solo su configuración.
-$identity = DB::selectOne("
+$identity = DB::selectOne('
     SELECT
         DATABASE() AS db_name,
         CURRENT_USER() AS account_name,
@@ -128,7 +128,7 @@ $identity = DB::selectOne("
         CONNECTION_ID() AS connection_id,
         VERSION() AS mysql_version,
         @@session.transaction_isolation AS isolation_level
-");
+');
 
 if (
     $identity->db_name !== 'asovec4_concurrency_test'

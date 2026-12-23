@@ -6,15 +6,14 @@ use App\Enums\MemberStatus;
 use App\Enums\MemberType;
 use App\Enums\PaymentPeriod;
 use App\Enums\QuotaStatus;
-use App\Models\Association;
-use App\Models\Transaction;
 use App\Filament\Resources\Transactions\Pages\CreateTransaction;
-use Illuminate\Database\QueryException;
+use App\Models\Association;
 use App\Models\Member;
 use App\Models\Quota;
 use App\Models\QuotaType;
+use App\Models\Transaction;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 use Symfony\Component\Process\Process;
 
 function check(bool $ok, string $message): void
@@ -134,6 +133,7 @@ function waitLock(Process $process, int $workerId): void
         $observations = $found ? $observations + 1 : 0;
         if ($observations >= 2) {
             echo "Proceso B: consulta FOR UPDATE observada.\n";
+
             return;
         }
         usleep(100000);
@@ -147,7 +147,7 @@ function manual(string $label): Transaction
     $method = new ReflectionMethod(CreateTransaction::class, 'handleRecordCreation');
     check($method->getDeclaringClass()->getName() === CreateTransaction::class,
         'No se encontró el método propio de creación de transacciones.');
-    $page = new CreateTransaction();
+    $page = new CreateTransaction;
     $record = $method->invoke($page, [
         'type' => 'Ingreso',
         'amount' => '20.00',
@@ -157,6 +157,7 @@ function manual(string $label): Transaction
         'payment_method' => 'Transferencia',
     ]);
     check($record instanceof Transaction, 'El alta manual no devolvió una transacción.');
+
     return $record;
 }
 
@@ -173,15 +174,18 @@ function operation(string $op, int $id, int $typeId): array
             'status' => QuotaStatus::Pagada,
             'payment_method' => 'Transferencia',
         ]);
+
         return ['id' => $q->id, 'receipt' => $q->receipt_number];
     }
     if ($op === 'pay') {
         $q = Quota::findOrFail($id);
         $q->markAsPaid('Transferencia', 'COBRO B');
+
         return ['id' => $q->id, 'receipt' => $q->receipt_number];
     }
     if ($op === 'manual') {
         $t = manual('AUDITORIA MANUAL B');
+
         return ['id' => $t->id, 'receipt' => $t->receipt_number];
     }
     throw new RuntimeException('Operación no admitida.');
@@ -190,6 +194,7 @@ function operation(string $op, int $id, int $typeId): array
 function snapshot(): array
 {
     $a = Association::query()->sole();
+
     return [
         'members' => (int) $a->last_member_number,
         'receipts' => (int) $a->last_receipt_number,
@@ -252,6 +257,7 @@ function pair(string $label, callable $first, string $op, int $id = 0, int $type
         $r = json_decode($matches[1], true, 512, JSON_THROW_ON_ERROR);
         check($r['connection'] === $workerId && $r['snapshot'] === $before,
             'Conexión o instantánea inicial incorrecta.');
+
         return [$firstResult, $r];
     } finally {
         while (DB::transactionLevel() > 0) {

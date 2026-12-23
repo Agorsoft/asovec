@@ -79,6 +79,7 @@ final class DatabaseNativeConnection
         try {
             $probe = $this->process([$binary, '--version'], 10);
             $probe->run();
+
             return $probe->isSuccessful()
                 && DatabaseBackupBinary::family($probe->getOutput().' '.$probe->getErrorOutput()) === $this->engine;
         } catch (\Throwable) {

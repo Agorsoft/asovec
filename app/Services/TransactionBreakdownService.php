@@ -13,8 +13,7 @@ class TransactionBreakdownService
         $children = $transaction->childTransactions;
 
         $lines = $children
-            ->map(fn (Transaction $child): string =>
-                $child->sourceLabel().' · '.self::money($child->amount)
+            ->map(fn (Transaction $child): string => $child->sourceLabel().' · '.self::money($child->amount)
             )
             ->all();
 

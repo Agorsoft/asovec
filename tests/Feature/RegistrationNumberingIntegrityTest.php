@@ -162,8 +162,7 @@ test('el agotamiento de numeracion se controla antes de guardar', function (
             ->where('id', $registration->id)
             ->update([
                 'registration_sequence' => 4294967295,
-                'registration_number' =>
-                    'EVT-26-9001-4294967295',
+                'registration_number' => 'EVT-26-9001-4294967295',
             ]);
 
         DB::table('events')
@@ -218,10 +217,10 @@ test('una inscripcion revertida no consume numeracion del evento', function () {
             expect($registration->registration_number)
                 ->toBe('EVT-26-9001-0001');
 
-            throw new \RuntimeException('Fallo simulado');
+            throw new RuntimeException('Fallo simulado');
         });
     })->toThrow(
-        \RuntimeException::class,
+        RuntimeException::class,
         'Fallo simulado'
     );
 

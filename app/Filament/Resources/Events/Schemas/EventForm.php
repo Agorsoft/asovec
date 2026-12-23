@@ -65,6 +65,7 @@ class EventForm
                                 if ($record?->status === EventStatus::Cancelado) {
                                     $options[EventStatus::Cancelado->value] = 'Cancelado';
                                 }
+
                                 return $options;
                             })
                             ->helperText('Para cancelar el evento, utiliza la acción de su ficha.')
