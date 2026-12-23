@@ -3,10 +3,8 @@
 namespace App\Filament\Resources\Members\Tables;
 
 use App\Enums\MemberStatus;
-use App\Enums\MemberType;
 use App\Enums\QuotaStatus;
 use App\Filament\Resources\Members\MemberResource;
-use App\Models\Association;
 use App\Models\Member;
 use App\Models\Quota;
 use Filament\Actions\Action;
@@ -15,7 +13,6 @@ use Filament\Actions\BulkAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\CheckboxList;
-use Filament\Notifications\Notification;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
@@ -205,15 +202,13 @@ class MembersTable
                         ->label('Pasar a Socio')
                         ->icon('heroicon-o-arrow-up-circle')
                         ->color('success')
-                        ->visible(fn (?Member $record): bool =>
-                            $record !== null
+                        ->visible(fn (?Member $record): bool => $record !== null
                             && $record->isNoSocio()
                             && MemberResource::canEdit($record)
                         )
-                        ->url(fn (Member $record): string =>
-                            MemberResource::getUrl('convert-non-member', [
-                                'record' => $record,
-                            ])
+                        ->url(fn (Member $record): string => MemberResource::getUrl('convert-non-member', [
+                            'record' => $record,
+                        ])
                         ),
                 ]),
             ])

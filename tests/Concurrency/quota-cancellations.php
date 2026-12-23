@@ -70,6 +70,7 @@ function counters(int $members, int $receipts, int $movements): void
 function snapshot(Quota $q): array
 {
     $member = Member::findOrFail($q->member_id);
+
     return [
         'quota_status' => $q->status->value,
         'receipt' => $q->receipt_number,
@@ -151,6 +152,7 @@ function waitLock(Process $process, int $workerId): void
         $observations = $found ? $observations + 1 : 0;
         if ($observations >= 2) {
             echo "Proceso B: consulta FOR UPDATE observada.\n";
+
             return;
         }
         usleep(100000);

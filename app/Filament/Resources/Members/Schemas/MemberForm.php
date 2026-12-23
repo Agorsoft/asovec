@@ -11,6 +11,7 @@ use App\Filament\Components\IbanInput;
 use App\Models\Association;
 use App\Models\Member;
 use App\Models\QuotaType;
+use App\Services\AssociationClock;
 use App\Support\MemberPhoto;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\DatePicker;
@@ -22,11 +23,10 @@ use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
-use Filament\Schemas\Schema;
 use Filament\Schemas\Components\View;
+use Filament\Schemas\Schema;
 use Illuminate\Support\Str;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
-use App\Services\AssociationClock;
 
 class MemberForm
 {
@@ -106,7 +106,7 @@ class MemberForm
                             ->fetchFileInformation(false)
                             ->getUploadedFileNameForStorageUsing(fn (TemporaryUploadedFile $file): string => static::memberPhotoFileName($file))
                             ->columnSpanFull()
-                            ->extraAttributes(['class' => 'mb-4', 'data-member-photo-upload' => 'true',]),
+                            ->extraAttributes(['class' => 'mb-4', 'data-member-photo-upload' => 'true']),
                         View::make('filament.components.member-camera')
                             ->visible(fn (?Member $record): bool => $record === null || $record->isSocio()
                             )

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\EventStatus;
 use App\Enums\EventType;
 use App\Enums\MemberStatus;
 use App\Enums\MemberType;
@@ -9,6 +10,7 @@ use App\Enums\RegistrationStatus;
 use App\Enums\RegistrationType;
 use App\Enums\TransactionSourceType;
 use App\Enums\TransactionType;
+use App\Services\AssociationClock;
 use App\Services\DirectSaleService;
 use Database\Factories\RegistrationFactory;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -18,8 +20,6 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
-use App\Enums\EventStatus;
-use App\Services\AssociationClock;
 
 class Registration extends Model
 {
@@ -138,8 +138,7 @@ class Registration extends Model
 
                 if ($current->status !== $this->getOriginal('status')) {
                     throw ValidationException::withMessages([
-                        'status' =>
-                            'La inscripción ha cambiado. Recarga la página.',
+                        'status' => 'La inscripción ha cambiado. Recarga la página.',
                     ]);
                 }
 
@@ -190,8 +189,7 @@ class Registration extends Model
                     || $event->status === EventStatus::Cancelado
                 ) {
                     throw ValidationException::withMessages([
-                        'event_id' =>
-                            'No se puede confirmar una inscripción de un evento cancelado.',
+                        'event_id' => 'No se puede confirmar una inscripción de un evento cancelado.',
                     ]);
                 }
 
@@ -246,8 +244,7 @@ class Registration extends Model
             'registration_number',
         ])) {
             throw ValidationException::withMessages([
-                'registration_number' =>
-                    'No se puede modificar la numeración de una inscripción.',
+                'registration_number' => 'No se puede modificar la numeración de una inscripción.',
             ]);
         }
 
@@ -276,8 +273,7 @@ class Registration extends Model
             foreach ($protectedFields as $field) {
                 if ($this->isDirty($field)) {
                     throw ValidationException::withMessages([
-                        $field =>
-                            'No se pueden modificar los datos históricos de una inscripción confirmada o cancelada.',
+                        $field => 'No se pueden modificar los datos históricos de una inscripción confirmada o cancelada.',
                     ]);
                 }
             }
@@ -308,8 +304,7 @@ class Registration extends Model
 
             if ($current->transactions()->exists()) {
                 throw ValidationException::withMessages([
-                    'status' =>
-                        'La inscripción ya tiene movimientos contables asociados. Revise su historial.',
+                    'status' => 'La inscripción ya tiene movimientos contables asociados. Revise su historial.',
                 ]);
             }
         }
@@ -446,8 +441,7 @@ class Registration extends Model
 
         static::deleting(function (self $registration): void {
             throw ValidationException::withMessages([
-                'status' =>
-                    'Cancela la inscripción para conservar su historial.',
+                'status' => 'Cancela la inscripción para conservar su historial.',
             ]);
         });
     }
@@ -471,7 +465,6 @@ class Registration extends Model
     {
         return $this->morphMany(Transaction::class, 'reference');
     }
-
 
     public function confirm(string $paymentMethod, ?string $notes = null): void
     {
@@ -550,7 +543,6 @@ class Registration extends Model
 
         $this->refresh();
     }
-
 
     protected function hasIncomeTransactions(): bool
     {
@@ -871,8 +863,7 @@ class Registration extends Model
 
             if ($maximum >= 4294967295) {
                 throw ValidationException::withMessages([
-                    'registration_number' =>
-                        'Se ha alcanzado el límite de numeración de este evento.',
+                    'registration_number' => 'Se ha alcanzado el límite de numeración de este evento.',
                 ]);
             }
 
@@ -913,6 +904,7 @@ class Registration extends Model
 
         return 'No socio '.($this->member?->full_name ?: '-');
     }
+
     protected function resolveRegistrationType(): ?RegistrationType
     {
         if ($this->registration_type instanceof RegistrationType) {
@@ -1102,13 +1094,12 @@ class Registration extends Model
 
         foreach ($expected as [$source, $amount]) {
             $matches = $children->filter(
-                fn (Transaction $child) =>
-                    $this->receiptMovementMatches(
-                        $child,
-                        TransactionType::Ingreso,
-                        $source,
-                        $amount
-                    )
+                fn (Transaction $child) => $this->receiptMovementMatches(
+                    $child,
+                    TransactionType::Ingreso,
+                    $source,
+                    $amount
+                )
             );
 
             if ($matches->count() !== 1) {
@@ -1184,13 +1175,12 @@ class Registration extends Model
 
         foreach ($originals as $original) {
             $matches = $children->filter(
-                fn (Transaction $child) =>
-                    $this->receiptMovementMatches(
-                        $child,
-                        TransactionType::Gasto,
-                        $this->refundSourceTypeFor($original),
-                        self::moneyToCents($original->amount)
-                    )
+                fn (Transaction $child) => $this->receiptMovementMatches(
+                    $child,
+                    TransactionType::Gasto,
+                    $this->refundSourceTypeFor($original),
+                    self::moneyToCents($original->amount)
+                )
                     && $child->notes ===
                         "Reembolso de transacción #{$original->id}"
             );
@@ -1202,5 +1192,4 @@ class Registration extends Model
 
         return true;
     }
-
 }

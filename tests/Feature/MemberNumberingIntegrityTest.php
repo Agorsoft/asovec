@@ -101,10 +101,10 @@ test('una operacion revertida no consume numeracion de socio', function () {
         DB::transaction(function () {
             expect(Association::nextMemberNumber())->toBe(225);
 
-            throw new \RuntimeException('Fallo simulado');
+            throw new RuntimeException('Fallo simulado');
         });
     })->toThrow(
-        \RuntimeException::class,
+        RuntimeException::class,
         'Fallo simulado'
     );
 

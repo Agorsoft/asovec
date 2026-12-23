@@ -171,6 +171,7 @@ function waitLock(Process $process, int $workerId): void
         $observations = $found ? $observations + 1 : 0;
         if ($observations >= 2) {
             echo "Proceso B: consulta FOR UPDATE observada.\n";
+
             return;
         }
         usleep(100000);

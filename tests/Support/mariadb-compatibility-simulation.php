@@ -22,6 +22,7 @@ function reject(callable $fn, string $label): void
         $fn();
     } catch (BackupSafetyException) {
         check(true, $label);
+
         return;
     }
     check(false, $label);
@@ -67,19 +68,19 @@ check(PortableBackupSchema::compatibleMigrationsHash($legacy, $adapted), 'exact 
 check(PortableBackupSchema::compatibleMigrationsHash($adapted, $adapted), 'same migration set accepted');
 check(! PortableBackupSchema::compatibleMigrationsHash($adapted, $legacy), 'reverse exception not granted');
 check(! PortableBackupSchema::compatibleMigrationsHash('82980a275299fe02176ffcb59fb8b5d345c14326277a91dd1e70fc40755d43cd', $adapted), 'uninstalled candidate v1 not accepted as legacy');
-check(! PortableBackupSchema::compatibleMigrationsHash(str_repeat('a',64), $adapted), 'unknown legacy set rejected');
-check(! PortableBackupSchema::compatibleMigrationsHash($legacy, str_repeat('b',64)), 'unknown destination set rejected');
+check(! PortableBackupSchema::compatibleMigrationsHash(str_repeat('a', 64), $adapted), 'unknown legacy set rejected');
+check(! PortableBackupSchema::compatibleMigrationsHash($legacy, str_repeat('b', 64)), 'unknown destination set rejected');
 check(DatabaseBackupBinary::family('mysqldump Ver 8.4.2 (MySQL Community Server - GPL)') === 'mysql', 'MySQL version identified');
 check(DatabaseBackupBinary::family('mysqldump from 12.3.4-MariaDB, client 10.20') === 'mariadb', 'MariaDB alias identified');
 check(DatabaseBackupBinary::family('unidentified executable') === null, 'unknown vendor rejected');
 $root = sys_get_temp_dir().'/asovec-binary-simulation-'.bin2hex(random_bytes(6));
 mkdir($root, 0700);
 try {
-    foreach (['mysqldump','mariadb-dump','mysql','mariadb'] as $file) {
+    foreach (['mysqldump', 'mariadb-dump', 'mysql', 'mariadb'] as $file) {
         file_put_contents($root.'/'.$file, '');
         chmod($root.'/'.$file, 0700);
     }
-    $accept = fn (string $file): bool => in_array(basename($file), ['mariadb-dump','mariadb'], true);
+    $accept = fn (string $file): bool => in_array(basename($file), ['mariadb-dump', 'mariadb'], true);
     check(DatabaseBackupBinary::resolve('mariadb', $root, [], $accept) === $root.'/mariadb-dump', 'matching MariaDB dump selected');
     check(DatabaseBackupBinary::resolve('mysql', $root, [], $accept) === $root.'/mariadb-dump', 'candidate filter skips mismatching alias');
     reject(fn () => DatabaseBackupBinary::resolve('mariadb', $root, ['mysql' => $root.'/mysqldump'], $accept), 'incorrect explicit dump override rejected');

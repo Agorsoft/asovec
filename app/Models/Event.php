@@ -6,16 +6,16 @@ use App\Enums\EventStatus;
 use App\Enums\EventType;
 use App\Enums\RegistrationStatus;
 use App\Enums\RegistrationType;
+use App\Services\AssociationClock;
 use Database\Factories\EventFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
-use Illuminate\Support\Facades\Validator;
-use App\Services\AssociationClock;
 
 class Event extends Model
 {
@@ -23,12 +23,12 @@ class Event extends Model
     use HasFactory;
 
     protected $attributes = [
-    'base_price' => '0.00',
-    'member_discount' => '0.00',
-    'companion_discount' => '0.00',
-    'companion_surcharge' => '0.00',
-    'non_member_surcharge' => '0.00',
-];
+        'base_price' => '0.00',
+        'member_discount' => '0.00',
+        'companion_discount' => '0.00',
+        'companion_surcharge' => '0.00',
+        'non_member_surcharge' => '0.00',
+    ];
 
     protected $fillable = [
         'event_code',
@@ -89,8 +89,7 @@ class Event extends Model
 
                 if ($current->status !== $this->getOriginal('status')) {
                     throw ValidationException::withMessages([
-                        'status' =>
-                            'El evento ha cambiado. Recarga la página.',
+                        'status' => 'El evento ha cambiado. Recarga la página.',
                     ]);
                 }
                 $pricingFields = [
@@ -120,7 +119,7 @@ class Event extends Model
     {
         static::deleting(function (self $event): void {
             if ($event->registrations()->exists()) {
-                throw \Illuminate\Validation\ValidationException::withMessages([
+                throw ValidationException::withMessages([
                     'event' => 'No se puede eliminar un evento o venta especial con historial de inscripciones.',
                 ]);
             }
@@ -308,8 +307,7 @@ class Event extends Model
                 )
             ) {
                 throw ValidationException::withMessages([
-                    'event_code' =>
-                        'Existe un código histórico que supera el límite de numeración.',
+                    'event_code' => 'Existe un código histórico que supera el límite de numeración.',
                 ]);
             }
 
@@ -321,8 +319,7 @@ class Event extends Model
 
         if ($maximum >= PHP_INT_MAX) {
             throw ValidationException::withMessages([
-                'event_code' =>
-                    'Se ha alcanzado el límite de numeración de eventos.',
+                'event_code' => 'Se ha alcanzado el límite de numeración de eventos.',
             ]);
         }
 

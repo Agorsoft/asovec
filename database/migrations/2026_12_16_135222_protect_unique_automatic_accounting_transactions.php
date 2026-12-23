@@ -103,7 +103,7 @@ return new class extends Migration
             return;
         }
 
-        throw new \RuntimeException(
+        throw new RuntimeException(
             'Motor de base de datos no compatible con esta migración.'
         );
     }

@@ -7,6 +7,7 @@ use App\Enums\QuotaStatus;
 use App\Filament\Resources\Members\MemberResource;
 use App\Models\Association;
 use App\Models\Quota;
+use App\Services\AssociationClock;
 use App\Services\QuotaPeriodService;
 use App\Services\QuotaTypeResolver;
 use Filament\Actions\Action;
@@ -14,8 +15,6 @@ use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
 use Illuminate\Support\Arr;
 use Illuminate\Validation\ValidationException;
-use App\Services\AssociationClock;
-
 
 class EditMember extends EditRecord
 {

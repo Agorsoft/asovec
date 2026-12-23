@@ -57,15 +57,18 @@ class PrivatizeMemberPhotos extends Command
                     $privateFile = $disk->path($path);
                     if (is_file($privateFile) && ! is_link($privateFile) && MemberPhoto::mime($privateFile)) {
                         $already++;
+
                         continue;
                     }
                     $this->error('Referencia privada no válida: socio ID '.$row->id);
                     $errors++;
+
                     continue;
                 }
                 if (! isset($files[$path])) {
                     $this->error('Referencia sin archivo válido: socio ID '.$row->id);
                     $errors++;
+
                     continue;
                 }
                 $references[$path][] = $row->id;

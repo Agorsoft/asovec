@@ -3,8 +3,8 @@
 namespace App\Http\Middleware;
 
 use App\Http\Controllers\DatabaseRestoreStatusController;
-use App\Services\WebDatabaseRestore;
 use App\Services\FullBackup;
+use App\Services\WebDatabaseRestore;
 use App\Services\WebRestoreGate;
 use Closure;
 use Illuminate\Http\Request;

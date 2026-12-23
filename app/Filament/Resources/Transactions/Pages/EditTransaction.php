@@ -2,13 +2,13 @@
 
 namespace App\Filament\Resources\Transactions\Pages;
 
+use App\Enums\TransactionSourceType;
 use App\Filament\Resources\Transactions\TransactionResource;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
 use Illuminate\Support\Facades\URL;
-use App\Enums\TransactionSourceType;
 
 class EditTransaction extends EditRecord
 {
@@ -75,5 +75,4 @@ class EditTransaction extends EditRecord
 
         return $data;
     }
-
 }

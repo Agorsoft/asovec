@@ -13,6 +13,7 @@ use App\Support\MemberPhoto;
 use Illuminate\Contracts\Foundation\MaintenanceMode;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Livewire\Livewire;
 
 function photoPrivacyPng(): string
@@ -196,7 +197,7 @@ test('un formulario no permite apropiarse de una ruta de fotografia ajena', func
 
     $component
         ->set('data.photo_path', [
-            (string) \Illuminate\Support\Str::uuid() => $path,
+            (string) Str::uuid() => $path,
         ])
         ->assertStatus(200);
 

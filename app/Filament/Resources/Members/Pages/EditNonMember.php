@@ -43,14 +43,12 @@ class EditNonMember extends EditRecord
                 ->label('Pasar a Socio')
                 ->icon('heroicon-o-arrow-up-circle')
                 ->color('success')
-                ->visible(fn (): bool =>
-                    $this->record->isNoSocio()
+                ->visible(fn (): bool => $this->record->isNoSocio()
                     && MemberResource::canEdit($this->record)
                 )
-                ->url(fn (): string =>
-                    MemberResource::getUrl('convert-non-member', [
-                        'record' => $this->record,
-                    ])
+                ->url(fn (): string => MemberResource::getUrl('convert-non-member', [
+                    'record' => $this->record,
+                ])
                 ),
         ];
     }
@@ -97,5 +95,4 @@ class EditNonMember extends EditRecord
             ])
             ->send();
     }
-
 }

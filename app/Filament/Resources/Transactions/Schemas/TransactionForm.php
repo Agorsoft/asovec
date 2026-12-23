@@ -4,13 +4,13 @@ namespace App\Filament\Resources\Transactions\Schemas;
 
 use App\Enums\TransactionType;
 use App\Models\Association;
+use App\Services\AssociationClock;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
-use App\Services\AssociationClock;
 
 class TransactionForm
 {
@@ -69,8 +69,7 @@ class TransactionForm
                             ->readOnly()
                             ->dehydrated(false)
                             ->placeholder('Asignación automática')
-                            ->helperText(fn (string $operation): string =>
-                                $operation === 'create'
+                            ->helperText(fn (string $operation): string => $operation === 'create'
                                     ? 'Se generará automáticamente al guardar la transacción.'
                                     : 'El número de recibo asignado no se puede modificar.'
                             )

@@ -6,11 +6,11 @@ use App\Enums\EventStatus;
 use App\Enums\QuotaStatus;
 use App\Models\Event;
 use App\Models\Quota;
+use App\Services\AssociationClock;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Symfony\Component\HttpFoundation\Response;
-use App\Services\AssociationClock;
 
 class SyncDailyStatuses
 {
@@ -21,8 +21,8 @@ class SyncDailyStatuses
             $today = $now->toDateString();
 
             $cacheKey = 'daily_statuses_synced_'
-                . $now->getTimezone()->getName()
-                . '_' . $today;
+                .$now->getTimezone()->getName()
+                .'_'.$today;
 
             if (! Cache::has($cacheKey)) {
                 $this->syncEventStatuses($today);
@@ -37,7 +37,6 @@ class SyncDailyStatuses
 
         return $next($request);
     }
-
 
     protected function syncEventStatuses(string $today): void
     {

@@ -306,6 +306,7 @@ function moneyAuditParseCsvAmount(string $value): ?string
         'last_paid_date' => now()->toDateString(),
         'custom_amount' => $value,
     ]);
+
     return $data['custom_amount'];
 }
 

@@ -49,7 +49,7 @@ final class FullBackupImportFiles
             if (is_link($path)) {
                 throw new BackupSafetyException('Enlace simbólico en el destino.');
             }
-            if ($i === count($parts)-1) {
+            if ($i === count($parts) - 1) {
                 if (file_exists($path) && ! is_file($path)) {
                     throw new BackupSafetyException('Archivo de destino no regular.');
                 }
@@ -68,12 +68,14 @@ final class FullBackupImportFiles
                 throw new BackupSafetyException('Directorio de destino fuera de su ruta admitida.');
             }
         }
+
         return $path;
     }
 
     public static function matches(string $file, array $meta): bool
     {
         clearstatcache(true, $file);
+
         return ! is_link($file) && is_file($file) && filesize($file) === $meta['bytes']
             && hash_file('sha256', $file) === $meta['sha256'];
     }
@@ -91,6 +93,7 @@ final class FullBackupImportFiles
         if (! self::matches($destination, $meta)) {
             throw new BackupSafetyException('Existe un archivo distinto en la misma ruta de destino. No se sobrescribirá.');
         }
+
         return false;
     }
 
@@ -163,6 +166,7 @@ final class FullBackupImportFiles
             if (! self::matches($destination, $meta)) {
                 throw new BackupSafetyException('El archivo publicado no coincide con el original.');
             }
+
             return true;
         } finally {
             fclose($input);

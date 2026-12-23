@@ -8,7 +8,10 @@ use App\Enums\TransactionType;
 use App\Models\Event;
 use App\Models\QuotaType;
 use App\Models\Transaction;
+use App\Services\TransactionBreakdownService;
 use App\Services\TransactionFilters;
+use App\Services\TransactionReceiptService;
+use App\Services\TransactionRelationsService;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\EditAction;
@@ -24,9 +27,6 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Symfony\Component\HttpFoundation\StreamedResponse;
-use App\Services\TransactionReceiptService;
-use App\Services\TransactionRelationsService;
-use App\Services\TransactionBreakdownService;
 
 class TransactionsTable
 {
@@ -178,8 +178,7 @@ class TransactionsTable
                     ->wrap(),
                 TextColumn::make('child_breakdown')
                     ->label('Desglose')
-                    ->state(fn (Transaction $record): array =>
-                        TransactionBreakdownService::lines($record)
+                    ->state(fn (Transaction $record): array => TransactionBreakdownService::lines($record)
                     )
                     ->listWithLineBreaks()
                     ->placeholder('—'),
@@ -248,44 +247,36 @@ class TransactionsTable
                     Action::make('printReceiptFull')
                         ->label('Imprimir justificante A4')
                         ->icon('heroicon-o-printer')
-                        ->visible(fn (Transaction $record): bool =>
-                            TransactionReceiptService::canPrint($record)
+                        ->visible(fn (Transaction $record): bool => TransactionReceiptService::canPrint($record)
                         )
-                        ->url(fn (Transaction $record): ?string =>
-                            TransactionReceiptService::url($record, 'full')
+                        ->url(fn (Transaction $record): ?string => TransactionReceiptService::url($record, 'full')
                         )
                         ->openUrlInNewTab(),
 
                     Action::make('printReceiptAssociation')
                         ->label('Original asociación A5')
                         ->icon('heroicon-o-building-office-2')
-                        ->visible(fn (Transaction $record): bool =>
-                            TransactionReceiptService::canPrint($record)
+                        ->visible(fn (Transaction $record): bool => TransactionReceiptService::canPrint($record)
                         )
-                        ->url(fn (Transaction $record): ?string =>
-                            TransactionReceiptService::url($record, 'association')
+                        ->url(fn (Transaction $record): ?string => TransactionReceiptService::url($record, 'association')
                         )
                         ->openUrlInNewTab(),
 
                     Action::make('printReceiptRecipient')
                         ->label('Copia interesado A5')
                         ->icon('heroicon-o-user')
-                        ->visible(fn (Transaction $record): bool =>
-                            TransactionReceiptService::canPrint($record)
+                        ->visible(fn (Transaction $record): bool => TransactionReceiptService::canPrint($record)
                         )
-                        ->url(fn (Transaction $record): ?string =>
-                            TransactionReceiptService::url($record, 'recipient')
+                        ->url(fn (Transaction $record): ?string => TransactionReceiptService::url($record, 'recipient')
                         )
                         ->openUrlInNewTab(),
                     Action::make('viewRelatedTransaction')
-                        ->label(fn (Transaction $record): string =>
-                            $record->type === TransactionType::Gasto
+                        ->label(fn (Transaction $record): string => $record->type === TransactionType::Gasto
                                 ? 'Ver ingreso original'
                                 : 'Ver devolución'
                         )
                         ->icon('heroicon-o-link')
-                        ->visible(fn (Transaction $record): bool =>
-                            TransactionRelationsService::related($record)->count() === 1
+                        ->visible(fn (Transaction $record): bool => TransactionRelationsService::related($record)->count() === 1
                         )
                         ->url(function (Transaction $record): ?string {
                             $related = TransactionRelationsService::related($record);

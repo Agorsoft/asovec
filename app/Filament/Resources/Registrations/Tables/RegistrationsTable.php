@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Registrations\Tables;
 use App\Enums\EventStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\RegistrationStatus;
+use App\Filament\Resources\Registrations\RegistrationResource;
 use App\Models\Association;
 use App\Models\Member;
 use App\Models\Registration;
@@ -19,7 +20,6 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
-use App\Filament\Resources\Registrations\RegistrationResource;
 
 class RegistrationsTable
 {
@@ -112,12 +112,11 @@ class RegistrationsTable
                                     RegistrationStatus::Pendiente->value,
                                     RegistrationStatus::Confirmada->value,
                                 ])
-                                ->whereHas('event', fn (Builder $q): Builder =>
-                                    $q->where(
-                                        'status',
-                                        '!=',
-                                        EventStatus::Finalizado->value
-                                    )
+                                ->whereHas('event', fn (Builder $q): Builder => $q->where(
+                                    'status',
+                                    '!=',
+                                    EventStatus::Finalizado->value
+                                )
                                 ),
 
                             default => $query->where('status', $status),

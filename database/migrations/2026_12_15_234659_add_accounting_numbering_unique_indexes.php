@@ -17,7 +17,7 @@ return new class extends Migration
         }
 
         if (! in_array($driver, ['mysql', 'mariadb', 'sqlite'], true)) {
-            throw new \RuntimeException(
+            throw new RuntimeException(
                 'Motor de base de datos no compatible con esta migración.'
             );
         }

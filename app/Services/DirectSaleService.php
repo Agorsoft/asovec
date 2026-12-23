@@ -9,12 +9,13 @@ use App\Enums\RegistrationType;
 use App\Models\Event;
 use App\Models\Member;
 use App\Models\Registration;
-use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
 
 class DirectSaleService
 {
     public const QUANTITIES = ['member_quantity', 'companion_quantity', 'non_member_quantity'];
+
     private const MAX_CENTS = 9999999999;
 
     public static function eligible(?Member $member): bool
@@ -59,7 +60,6 @@ class DirectSaleService
         ];
     }
 
-
     public static function pricing(Event $event, int $member, int $companion, int $nonMember): array
     {
         $invalid = static function (): never {
@@ -103,8 +103,7 @@ class DirectSaleService
 
         Validator::make($values, $rules)->validate();
 
-        $cents = static fn ($value): int =>
-            (int) round((float) $value * 100);
+        $cents = static fn ($value): int => (int) round((float) $value * 100);
 
         $base = $cents($values['base_price']);
         $companionExtra = $cents($values['companion_surcharge']);

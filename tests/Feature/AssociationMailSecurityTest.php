@@ -1,8 +1,8 @@
 <?php
 
+use App\Filament\Resources\Associations\Pages\EditAssociation;
 use App\Models\Association;
 use App\Models\User;
-use App\Filament\Resources\Associations\Pages\EditAssociation;
 use Livewire\Livewire;
 
 it('almacena cifrada la contraseña SMTP y no la serializa', function () {

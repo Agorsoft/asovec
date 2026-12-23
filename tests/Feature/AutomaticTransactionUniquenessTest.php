@@ -92,8 +92,7 @@ test('cambiar el origen no permite duplicar un ingreso principal', function () {
     expect(fn () => automaticAuditInsert(array_merge(
         $attributes,
         [
-            'source_type' =>
-                TransactionSourceType::InscripcionEspecial->value,
+            'source_type' => TransactionSourceType::InscripcionEspecial->value,
         ]
     )))->toThrow(
         QueryException::class,
@@ -150,21 +149,18 @@ test('no se pueden duplicar partidas automaticas dentro del mismo movimiento', f
     ];
 
     $parent = automaticAuditInsert(array_merge($attributes, [
-        'source_type' =>
-            TransactionSourceType::InscripcionEvento->value,
+        'source_type' => TransactionSourceType::InscripcionEvento->value,
     ]));
 
     $base = array_merge($attributes, [
         'parent_transaction_id' => $parent,
-        'source_type' =>
-            TransactionSourceType::BaseInscripcionEvento->value,
+        'source_type' => TransactionSourceType::BaseInscripcionEvento->value,
     ]);
 
     automaticAuditInsert($base);
 
     automaticAuditInsert(array_merge($base, [
-        'source_type' =>
-            TransactionSourceType::RecargoEvento->value,
+        'source_type' => TransactionSourceType::RecargoEvento->value,
     ]));
 
     expect(fn () => automaticAuditInsert($base))
@@ -184,8 +180,7 @@ test('se permiten desgloses de devoluciones y de movimientos distintos', functio
             'reference_type' => Registration::class,
             'reference_id' => $referenceId,
             'type' => TransactionType::Gasto->value,
-            'source_type' =>
-                TransactionSourceType::ReembolsoInscripcionEvento->value,
+            'source_type' => TransactionSourceType::ReembolsoInscripcionEvento->value,
         ];
 
         $parent = automaticAuditInsert($attributes);
@@ -196,8 +191,7 @@ test('se permiten desgloses de devoluciones y de movimientos distintos', functio
 
         automaticAuditInsert(array_merge($attributes, [
             'parent_transaction_id' => $parent,
-            'source_type' =>
-                TransactionSourceType::ReembolsoRecargoEvento->value,
+            'source_type' => TransactionSourceType::ReembolsoRecargoEvento->value,
         ]));
     }
 

@@ -8,8 +8,8 @@ use App\Services\FullBackup;
 use App\Services\FullBackupArchive;
 use App\Services\FullBackupProtection;
 use App\Services\ProtectedFullBackup;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
 
 final class FullBackupController
 {
@@ -25,18 +25,25 @@ final class FullBackupController
         $name = null;
         try {
             $encrypt = $request->boolean('protected');
-            if ($encrypt) { $this->confirmProtection($request); }
+            if ($encrypt) {
+                $this->confirmProtection($request);
+            }
             if (! $request->boolean('writers_stopped')) {
                 throw new BackupSafetyException('Confirme que ha detenido las colas y otros escritores externos.');
             }
             $name = $backups->create();
-            if ($encrypt) { return $this->protectResult($protected, $name); }
+            if ($encrypt) {
+                return $this->protectResult($protected, $name);
+            }
+
             return redirect(DatabaseBackupsPage::getUrl())->with('full_backup_created', $name);
         } catch (BackupSafetyException $e) {
             return $this->failure($e, $name);
         } catch (\Throwable $e) {
             return $this->failure($e, $name);
-        } finally { $request->request->remove('password'); }
+        } finally {
+            $request->request->remove('password');
+        }
     }
 
     private function privateHeaders(): array
@@ -64,7 +71,10 @@ final class FullBackupController
     private function failure(\Throwable $e, ?string $created = null)
     {
         $message = $e instanceof BackupSafetyException ? $e->getMessage() : 'No se pudo completar la copia. Compruebe extensiones, espacio y permisos.';
-        if ($created !== null) { $message .= ' El ZIP local ya creado se conserva: '.$created; }
+        if ($created !== null) {
+            $message .= ' El ZIP local ya creado se conserva: '.$created;
+        }
+
         return redirect(DatabaseBackupsPage::getUrl())->withErrors(['full_backup' => $message])->withHeaders($this->privateHeaders());
     }
 
@@ -73,10 +83,13 @@ final class FullBackupController
         $code = FullBackupProtection::newCode();
         try {
             $path = $service->protect($name, $code);
+
             return response()->view('filament.pages.full-backup-protected-result', [
                 'code' => $code, 'name' => basename($path), 'backUrl' => DatabaseBackupsPage::getUrl(),
             ], 200, $this->privateHeaders());
-        } finally { unset($code); }
+        } finally {
+            unset($code);
+        }
     }
 
     public function protect(Request $request, ProtectedFullBackup $service)
@@ -88,9 +101,13 @@ final class FullBackupController
             if (! is_string($name) || ! FullBackupArchive::validName($name)) {
                 throw new BackupSafetyException('Nombre de ZIP inválido.');
             }
+
             return $this->protectResult($service, $name);
-        } catch (\Throwable $e) { return $this->failure($e); }
-        finally { $request->request->remove('password'); }
+        } catch (\Throwable $e) {
+            return $this->failure($e);
+        } finally {
+            $request->request->remove('password');
+        }
     }
 
     public function downloadProtected(Request $request, string $name, ProtectedFullBackup $service)
@@ -100,8 +117,13 @@ final class FullBackupController
         abort_if($path === null, 404);
         $file = @fopen($path, 'rb');
         abort_unless(is_resource($file), 404);
+
         return response()->streamDownload(static function () use ($file): void {
-            try { fpassthru($file); } finally { fclose($file); }
+            try {
+                fpassthru($file);
+            } finally {
+                fclose($file);
+            }
         }, $name, ['Content-Type' => 'application/octet-stream', ...$this->privateHeaders()]);
     }
 
@@ -112,6 +134,7 @@ final class FullBackupController
         abort_if($path === null, 404);
         $file = @fopen($path, 'rb');
         abort_unless(is_resource($file), 404);
+
         return response()->streamDownload(static function () use ($file): void {
             try {
                 fpassthru($file);

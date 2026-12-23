@@ -5,6 +5,7 @@ use App\Enums\TransactionType;
 use App\Models\Association;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\TransactionReceiptService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
@@ -153,7 +154,7 @@ test('el servicio selecciona los tres formatos de justificantes manuales', funct
 
     foreach (['full', 'association', 'recipient'] as $format) {
         expect(
-            \App\Services\TransactionReceiptService::url(
+            TransactionReceiptService::url(
                 $this->transaction,
                 $format
             )
@@ -173,7 +174,7 @@ test('una transaccion automatica sin registro original no permite imprimir', fun
     ]);
 
     expect(
-        \App\Services\TransactionReceiptService::canPrint(
+        TransactionReceiptService::canPrint(
             $this->transaction->fresh()
         )
     )->toBeFalse();
@@ -190,7 +191,7 @@ test('el servicio de impresion excluye las partidas secundarias', function () {
     ]);
 
     expect(
-        \App\Services\TransactionReceiptService::canPrint($child)
+        TransactionReceiptService::canPrint($child)
     )->toBeFalse();
 });
 test('el servicio no ofrece impresion para manuales sin recibo', function () {
@@ -201,7 +202,7 @@ test('el servicio no ofrece impresion para manuales sin recibo', function () {
     ]);
 
     expect(
-        \App\Services\TransactionReceiptService::url(
+        TransactionReceiptService::url(
             $this->transaction->fresh()
         )
     )->toBeNull();

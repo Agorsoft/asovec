@@ -10,6 +10,7 @@ use App\Models\Association;
 use App\Models\Member;
 use App\Models\Quota;
 use App\Models\QuotaType;
+use App\Models\Transaction;
 use Illuminate\Validation\ValidationException;
 
 beforeEach(function () {
@@ -200,7 +201,7 @@ test('una nueva cuota no admite una tarifa antigua', function () {
         ->toThrow(ValidationException::class);
 
     expect(Quota::query()->count())->toBe(0)
-        ->and(\App\Models\Transaction::query()->count())->toBe(0)
+        ->and(Transaction::query()->count())->toBe(0)
         ->and(
             Association::query()->firstOrFail()->last_receipt_number
         )->toBe(64);
@@ -216,5 +217,5 @@ test('una nueva cuota rechaza un importe individual manipulado', function () {
         ->toThrow(ValidationException::class);
 
     expect(Quota::query()->count())->toBe(0)
-        ->and(\App\Models\Transaction::query()->count())->toBe(0);
+        ->and(Transaction::query()->count())->toBe(0);
 });

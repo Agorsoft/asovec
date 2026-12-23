@@ -9,7 +9,9 @@ use ZipArchive;
 final class WebFullBackupImport
 {
     public const MAX_UPLOAD = 33554432;
+
     public const MAX_UNCOMPRESSED = 67108864;
+
     public const MAX_FILES = 1000;
 
     public function __construct(private DatabaseBackup $backups, private ExternalSqlBackup $external, private WebDatabaseRestore $web) {}
@@ -97,6 +99,7 @@ final class WebFullBackupImport
                 $paths[$entry] = FullBackupImportFiles::destination($canonical, $disk, $relative);
                 $new += (int) FullBackupImportFiles::needsFile($paths[$entry], $manifest['entries'][$entry]);
             }
+
             return $use($stage, count($refs), $new, function () use ($refs, $canonical, $manifest, $prepared): void {
                 // Executed inside the SQL restoration lock, after its preventive dump and journal.
                 foreach ($refs as $entry => [$disk, $relative]) {
@@ -120,7 +123,10 @@ final class WebFullBackupImport
             }
             // A registered interrupted operation is left fenced. Native recovery uses the preventive dump.
             if ($stage !== null && ! WebRestoreGate::active() && ! $backups->hasPendingRestore()) {
-                try { $external->discard($stage['name'], $owner); } catch (\Throwable) {}
+                try {
+                    $external->discard($stage['name'], $owner);
+                } catch (\Throwable) {
+                }
             }
             if ($scratch !== null && is_dir($scratch) && ! is_link($scratch)) {
                 foreach (scandir($scratch) ?: [] as $name) {

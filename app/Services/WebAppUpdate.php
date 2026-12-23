@@ -19,6 +19,7 @@ final class WebAppUpdate
         if (! preg_match('/\A[a-zA-Z0-9_-]{1,80}\z/', $id)) {
             throw new RuntimeException('Identificador de actualización inválido.');
         }
+
         return self::root().'/runs/run_'.$id;
     }
 
@@ -38,6 +39,7 @@ final class WebAppUpdate
     {
         $path = self::marker();
         clearstatcache(true, $path);
+
         return ! is_link($path) && is_file($path) && @file_get_contents($path, false, null, 0, 81) === $id;
     }
 
@@ -110,6 +112,7 @@ final class WebAppUpdate
                     // Without this marker the child must time out without mutation.
                 }
             });
+
             return $id;
         } catch (\Throwable $e) {
             // No ready marker was published. Even a partially launched child cannot execute.
@@ -181,11 +184,13 @@ final class WebAppUpdate
                 @unlink($source);
             }
             @unlink($path);
+
             return $code;
         } catch (\Throwable $e) {
             // An unconfirmed execution needs manual review before any new web request.
             $release = ! $invoked;
             DatabaseBackupManifest::write($run.'/web-result.json', ['status' => $invoked ? 'recovery_required' : 'failed', 'message' => $invoked ? 'El proceso no confirmó el resultado. Revise el historial y el mantenimiento por SSH.' : 'No se inició la actualización. Revise el lanzamiento de PHP CLI.']);
+
             return 1;
         } finally {
             if ($release) {
@@ -198,6 +203,7 @@ final class WebAppUpdate
     {
         $path = self::marker();
         $id = ! is_link($path) && is_file($path) ? @file_get_contents($path, false, null, 0, 81) : null;
+
         return is_string($id) && preg_match('/\A[a-zA-Z0-9_-]{1,80}\z/', $id) ? $id : null;
     }
 
@@ -224,6 +230,7 @@ final class WebAppUpdate
             $data = json_decode((string) @file_get_contents($result), true);
             if (is_array($data) && in_array($data['status'] ?? null, ['completed', 'failed', 'recovery_required'], true)) {
                 $logs[] = (string) ($data['message'] ?? '');
+
                 return ['status' => $data['status'], 'logs' => $logs];
             }
         }
@@ -235,11 +242,13 @@ final class WebAppUpdate
         }
         if (is_file($run.'/web-exit')) {
             $logs[] = 'PHP CLI terminó sin confirmar el resultado. Revise el estado y la reserva web por SSH.';
+
             return ['status' => is_file($run.'/started') ? 'recovery_required' : 'failed', 'logs' => $logs];
         }
         if (is_file($run.'/started') || is_file($run.'/web-request.json')) {
             return ['status' => 'running', 'logs' => $logs];
         }
+
         return ['status' => 'idle', 'logs' => $logs];
     }
 }

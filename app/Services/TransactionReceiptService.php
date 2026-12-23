@@ -85,6 +85,7 @@ class TransactionReceiptService
                 : ! $quota->canPrintReceipt()) {
                 return null;
             }
+
             return route('quotas.receipt.show', [
                 'quota' => $quota->id,
                 'type' => static::automaticFormat(
@@ -134,6 +135,7 @@ class TransactionReceiptService
                 : ! $registration->canPrintReceipt()) {
                 return null;
             }
+
             return route('registrations.receipt.show', [
                 'registration' => $registration->id,
                 'type' => static::automaticFormat(

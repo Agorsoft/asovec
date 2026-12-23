@@ -19,6 +19,7 @@ final class DatabaseBackupBinary
                 if ($accept !== null && ! $accept($override)) {
                     throw new BackupSafetyException('El ejecutable de respaldo configurado no corresponde al motor SQL.');
                 }
+
                 return $override;
             }
             throw new BackupSafetyException('La ruta configurada de respaldo no es un ejecutable absoluto válido. Revise UPDATE_MYSQLDUMP_BINARY o UPDATE_PG_DUMP_BINARY.');
@@ -52,6 +53,7 @@ final class DatabaseBackupBinary
         if (preg_match('/\bMySQL\b/i', $output)) {
             return 'mysql';
         }
+
         return null;
     }
 
@@ -63,6 +65,7 @@ final class DatabaseBackupBinary
                 if ($accept !== null && ! $accept($override)) {
                     throw new BackupSafetyException('El cliente SQL configurado no corresponde al motor SQL.');
                 }
+
                 return $override;
             }
             throw new BackupSafetyException('Revise BACKUP_MYSQL_BINARY: debe ser un ejecutable absoluto.');

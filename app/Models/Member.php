@@ -9,12 +9,12 @@ use App\Enums\PaymentMethod;
 use App\Enums\QuotaStatus;
 use App\Enums\SepaMandateStatus;
 use App\Enums\SepaSequenceType;
+use App\Services\AssociationClock;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
-use App\Services\AssociationClock;
 
 class Member extends Model
 {
@@ -47,7 +47,7 @@ class Member extends Model
     {
         static::deleting(function (self $member): void {
             if ($member->hasProtectedHistory()) {
-                throw \Illuminate\Validation\ValidationException::withMessages([
+                throw ValidationException::withMessages([
                     'member' => 'No se puede eliminar una persona con historial de cuotas o inscripciones.',
                 ]);
             }

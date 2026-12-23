@@ -450,15 +450,14 @@ function restoreMain(): void
         'No se ha reconstruido la numeración correctamente.'
     );
 
-    echo "PASS: bloqueo reconstruido; ".
+    echo 'PASS: bloqueo reconstruido; '.
         $newEvent->event_code.PHP_EOL;
 
     // Limpiar exclusivamente la base aislada que
     // comprobamos vacía al comenzar.
     DB::transaction(function (): void {
         foreach (
-            array_reverse(PortableBackupSchema::TABLES)
-            as $table
+            array_reverse(PortableBackupSchema::TABLES) as $table
         ) {
             if ($table === 'transactions') {
                 DB::table($table)

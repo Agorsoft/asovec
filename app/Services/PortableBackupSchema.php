@@ -11,15 +11,15 @@ final class PortableBackupSchema
     public const TABLES = ['users', 'associations', 'members', 'quota_types', 'events', 'quotas', 'registrations', 'transactions', 'notifications', 'imports', 'exports', 'failed_import_rows', 'label_templates', 'document_templates', 'document_generations', 'email_templates'];
 
     public const RUNTIME = [
-    'sessions',
-    'password_reset_tokens',
-    'cache',
-    'cache_locks',
-    'jobs',
-    'job_batches',
-    'failed_jobs',
-    'event_code_locks',
-];
+        'sessions',
+        'password_reset_tokens',
+        'cache',
+        'cache_locks',
+        'jobs',
+        'job_batches',
+        'failed_jobs',
+        'event_code_locks',
+    ];
 
     public const JSON_COLUMNS = ['associations.payment_methods', 'associations.role_permissions', 'failed_import_rows.data', 'document_templates.detected_variables'];
 
@@ -102,6 +102,7 @@ final class PortableBackupSchema
 
     // Exact fingerprints of the complete 26-file migration sets reviewed here.
     private const LEGACY_MIGRATIONS = '055bf0c5613e18239bae3271ae5ef963fba1ea9170fd569b703bc8feda03c46f';
+
     private const ADAPTED_MIGRATIONS = 'e8e68e482521c03be5ffd46dd2f6d65cb84196e3748dc42b33ac33d8b9e4ca9f';
 
     public static function compatibleMigrationsHash(mixed $source, string $destination): bool
@@ -136,6 +137,7 @@ final class PortableBackupSchema
             || ! PortableAccountingExpression::equivalent((string) ($column['generation_expression'] ?? ''), $component['expression'])) {
             throw new BackupSafetyException('Columna contable incompatible: '.$table.'.'.$field);
         }
+
         return ['index' => $index, 'position' => count($expected), 'component' => $component];
     }
 
@@ -188,6 +190,7 @@ final class PortableBackupSchema
             $field = (string) $column->column_name;
             if ($server['engine'] === 'MariaDB' && isset(self::MARIA_COLUMNS[$table][$field])) {
                 $auxiliary[$table][$field] = self::mariaAccountingColumn($table, $field, (array) $column);
+
                 continue;
             }
             $json = in_array($table.'.'.$field, self::JSON_COLUMNS, true);
@@ -241,7 +244,6 @@ final class PortableBackupSchema
                 }
             }
         }
-
 
         $indices = [];
 
@@ -304,8 +306,7 @@ final class PortableBackupSchema
             ) {
 
                 $expectedComponent =
-                    self::EXPECTED_FUNCTIONAL_INDEXES
-                        [$table][$indexName][(int) $index->position - 1]
+                    self::EXPECTED_FUNCTIONAL_INDEXES[$table][$indexName][(int) $index->position - 1]
                     ?? null;
 
                 $expectedExpression = is_array($expectedComponent)

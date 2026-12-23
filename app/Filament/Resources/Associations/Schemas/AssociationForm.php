@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Associations\Schemas;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentPeriod;
 use App\Filament\Components\IbanInput;
+use App\Models\Association;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\CheckboxList;
@@ -153,7 +154,7 @@ class AssociationForm
                                                     ->default('{Y:2}-{N:4}')
                                                     ->required()
                                                     ->maxLength(255)
-                                                    ->regex(\App\Models\Association::RECEIPT_NUMBER_MASK_PATTERN)
+                                                    ->regex(Association::RECEIPT_NUMBER_MASK_PATTERN)
                                                     ->helperText('Los cambios solo afectan a los nuevos recibos.'),
                                                 TextInput::make('last_member_number')
                                                     ->label('Último número de socio')
@@ -186,7 +187,7 @@ class AssociationForm
                                         Action::make('testMail')
                                             ->label('Probar conexión')
                                             ->icon('heroicon-o-bolt')
-                                            ->action(function (Get $get, ?\App\Models\Association $record): void {
+                                            ->action(function (Get $get, ?Association $record): void {
                                                 $mailer = $get('mail_mailer') ?? '';
                                                 $host = $get('mail_host') ?? '';
                                                 $port = $get('mail_port') ?? '';

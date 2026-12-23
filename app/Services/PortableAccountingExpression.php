@@ -59,6 +59,7 @@ REGEX;
         if ($reader->peek() !== null) {
             self::invalid();
         }
+
         return $tree;
     }
 
@@ -73,6 +74,7 @@ REGEX;
             return false;
         }
         $this->position++;
+
         return true;
     }
 
@@ -90,6 +92,7 @@ REGEX;
             $right = $this->predicate();
             $left = ['and', ...($left[0] === 'and' ? array_slice($left, 1) : [$left]), ...($right[0] === 'and' ? array_slice($right, 1) : [$right])];
         }
+
         return $left;
     }
 
@@ -99,6 +102,7 @@ REGEX;
         if ($this->take('is')) {
             $not = $this->take('not');
             $this->expect('null');
+
             return [$not ? 'is not null' : 'is null', $left];
         }
         if ($this->take('=')) {
@@ -107,6 +111,7 @@ REGEX;
         if ($this->take('<>')) {
             return ['<>', $left, $this->atom()];
         }
+
         return $left;
     }
 
@@ -115,6 +120,7 @@ REGEX;
         if ($this->take('(')) {
             $tree = $this->expression();
             $this->expect(')');
+
             return $tree;
         }
         if ($this->take('case')) {
@@ -125,11 +131,13 @@ REGEX;
             $this->expect('else');
             $no = $this->expression();
             $this->expect('end');
+
             return ['case', $condition, $yes, $no];
         }
         $token = $this->peek();
         if ($token !== null && (str_starts_with($token, 'column:') || str_starts_with($token, 'literal:') || in_array($token, ['1', 'null'], true))) {
             $this->position++;
+
             return [$token];
         }
         self::invalid();

@@ -6,8 +6,8 @@ use App\Models\Association;
 use App\Models\Member;
 use App\Models\Quota;
 use App\Models\QuotaType;
-use Illuminate\Support\Carbon;
 use App\Services\AssociationClock;
+use Illuminate\Support\Carbon;
 
 /**
  * Catálogo centralizado de variables disponibles para plantillas DOCX.
@@ -145,29 +145,29 @@ class DocumentVariableRegistry
         );
     }
 
-private function registerDateVariables(): void
-{
-    $this->register(
-        'date.today',
-        __('documents.variables.date.today'),
-        'Fecha',
-        fn (array $ctx) => AssociationClock::now()->format('d/m/Y')
-    );
+    private function registerDateVariables(): void
+    {
+        $this->register(
+            'date.today',
+            __('documents.variables.date.today'),
+            'Fecha',
+            fn (array $ctx) => AssociationClock::now()->format('d/m/Y')
+        );
 
-    $this->register(
-        'date.today_long',
-        __('documents.variables.date.today_long'),
-        'Fecha',
-        fn (array $ctx) => AssociationClock::now()->isoFormat('D [de] MMMM [de] YYYY')
-    );
+        $this->register(
+            'date.today_long',
+            __('documents.variables.date.today_long'),
+            'Fecha',
+            fn (array $ctx) => AssociationClock::now()->isoFormat('D [de] MMMM [de] YYYY')
+        );
 
-    $this->register(
-        'date.year',
-        __('documents.variables.date.year'),
-        'Fecha',
-        fn (array $ctx) => (string) AssociationClock::year()
-    );
-}
+        $this->register(
+            'date.year',
+            __('documents.variables.date.year'),
+            'Fecha',
+            fn (array $ctx) => (string) AssociationClock::year()
+        );
+    }
 
     /**
      * Registra una variable en el catálogo.

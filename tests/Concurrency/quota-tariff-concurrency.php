@@ -81,6 +81,7 @@ function snapshot(array $args): array
     $type = QuotaType::findOrFail($args['type']);
     $member = Member::findOrFail($args['member']);
     $quota = isset($args['quota']) ? Quota::findOrFail($args['quota']) : null;
+
     return [
         'type_amount' => (string) $type->default_amount,
         'member_status' => $member->status->value,
@@ -174,6 +175,7 @@ function waitLock(Process $process, int $workerId): void
         $observations = $found ? $observations + 1 : 0;
         if ($observations >= 2) {
             echo "Proceso B: consulta FOR UPDATE observada.\n";
+
             return;
         }
         usleep(100000);

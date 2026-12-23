@@ -23,6 +23,7 @@ final class FullBackupImportController
         abort_unless($request->user()?->is_admin ?? false, 403);
         abort_unless($request->isSecure() || app()->environment('local', 'testing'), 403);
         abort_unless($request->hasSession(), 403);
+
         return 'zip-web:'.(string) $request->user()->getAuthIdentifier();
     }
 
@@ -41,6 +42,7 @@ final class FullBackupImportController
             || $upload->getSize() <= 0 || $upload->getSize() > WebFullBackupImport::MAX_UPLOAD || ! is_string($file = $upload->getRealPath()) || ! is_string($sha = hash_file('sha256', $file))) {
             throw new BackupSafetyException('Seleccione un ZIP válido de hasta 32 MiB y confirme que procede de una instalación de confianza. También se aplican los límites de PHP y del servidor.');
         }
+
         return [$file, $sha, $key === '' ? DatabaseBackupManifest::key() : $key];
     }
 
@@ -52,6 +54,7 @@ final class FullBackupImportController
     private function failure(\Throwable $e)
     {
         $message = $e instanceof BackupSafetyException ? $e->getMessage() : 'No se pudo completar la operación ZIP. Revise el diagnóstico y el estado de recuperación antes de repetirla.';
+
         return redirect(DatabaseBackupsPage::getUrl())->withErrors(['full_import' => $message])->withHeaders($this->headers());
     }
 
@@ -60,6 +63,7 @@ final class FullBackupImportController
         $owner = $this->owner($request);
         try {
             [$file, $sha, $key] = $this->input($request);
+
             return $import->prepare($file, $key, $owner, function (array $stage, int $count, int $new) use ($request, $owner, $file, $sha) {
                 $target = new DatabaseNativeConnection;
                 if (! hash_equals($stage['target'], $target->fingerprint) || ! hash_equals($sha, (string) hash_file('sha256', $file))) {
@@ -68,6 +72,7 @@ final class FullBackupImportController
                 $ticket = FullBackupPreviewTicket::issue($owner, $request->session()->getId(), $target->fingerprint, $sha, DatabaseBackupManifest::key());
                 $attempt = FullBackupPreviewTicket::verify($ticket, $owner, $request->session()->getId(), $target->fingerprint, $sha, DatabaseBackupManifest::key());
                 $status = url('/asovec/restauracion/estado').'#'.WebDatabaseRestore::directCapability('asovec-sql-import-'.$attempt, $owner, $attempt);
+
                 return response()->view('filament.pages.full-backup-import-result', [
                     'ticket' => $ticket, 'sha' => $sha, 'database' => $target->config['database'], 'source' => $stage['source_engine'], 'destination' => $stage['destination_engine'],
                     'rows' => array_sum($stage['counts']), 'count' => $count, 'new' => $new, 'statusUrl' => $status, 'backUrl' => DatabaseBackupsPage::getUrl(),
@@ -77,7 +82,9 @@ final class FullBackupImportController
             return $this->failure($e);
         } finally {
             unset($key);
-            foreach (['source_app_key', 'password'] as $field) { $request->request->remove($field); }
+            foreach (['source_app_key', 'password'] as $field) {
+                $request->request->remove($field);
+            }
         }
     }
 
@@ -102,6 +109,7 @@ final class FullBackupImportController
             if (! $guard instanceof SessionGuard) {
                 throw new BackupSafetyException('Se requiere una sesión web local que se pueda invalidar.');
             }
+
             return $import->prepare($file, $key, $owner, function (array $stage, int $count, int $new, callable $publish) use ($restore, $request, $guard, $target, $file, $sha, $confirmation, $owner, $attempt) {
                 if (! hash_equals($stage['target'], $target->fingerprint) || ! hash_equals($sha, (string) hash_file('sha256', $file))) {
                     throw new BackupSafetyException('La copia o el destino cambió durante la comprobación.');
@@ -111,13 +119,16 @@ final class FullBackupImportController
                     $request->session()->invalidate();
                     $request->session()->regenerateToken();
                 }, $publish);
+
                 return redirect(url('/asovec/restauracion/estado').'#'.$capability)->withHeaders($this->headers());
             });
         } catch (\Throwable $e) {
             return $this->failure($e);
         } finally {
             unset($key);
-            foreach (['source_app_key', 'password'] as $field) { $request->request->remove($field); }
+            foreach (['source_app_key', 'password'] as $field) {
+                $request->request->remove($field);
+            }
         }
     }
 }

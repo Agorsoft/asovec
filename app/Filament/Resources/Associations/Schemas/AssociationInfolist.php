@@ -151,8 +151,7 @@ class AssociationInfolist
                                                 TextEntry::make('mail_username')->label('Usuario')->default('Sin datos')->columnSpan(2),
                                                 TextEntry::make('mail_password_configured')
                                                     ->label('Contraseña')
-                                                    ->state(fn ($record): string =>
-                                                        filled($record?->getRawOriginal('mail_password'))
+                                                    ->state(fn ($record): string => filled($record?->getRawOriginal('mail_password'))
                                                             ? 'Configurada'
                                                             : 'Sin datos'
                                                     )

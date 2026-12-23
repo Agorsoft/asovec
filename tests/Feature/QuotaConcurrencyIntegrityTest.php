@@ -4,11 +4,13 @@ use App\Enums\MemberStatus;
 use App\Enums\MemberType;
 use App\Enums\PaymentPeriod;
 use App\Enums\QuotaStatus;
+use App\Enums\TransactionSourceType;
 use App\Enums\TransactionType;
 use App\Models\Association;
 use App\Models\Member;
 use App\Models\Quota;
 use App\Models\QuotaType;
+use App\Models\Transaction;
 use Illuminate\Validation\ValidationException;
 
 beforeEach(function () {
@@ -354,13 +356,13 @@ test('un fallo al crear una cuota pagada revierte tambien sus contadores', funct
 
     $joinedAtBefore = $member->getRawOriginal('joined_at');
 
-    \App\Models\Transaction::creating(
-        function (\App\Models\Transaction $transaction): void {
+    Transaction::creating(
+        function (Transaction $transaction): void {
             if (
                 $transaction->type === TransactionType::Ingreso
                 && $transaction->reference_type === Quota::class
             ) {
-                throw new \RuntimeException(
+                throw new RuntimeException(
                     'Fallo simulado al crear el ingreso'
                 );
             }
@@ -381,7 +383,7 @@ test('un fallo al crear una cuota pagada revierte tambien sus contadores', funct
         'paid_at' => now(),
         'payment_method' => 'Transferencia',
     ]))->toThrow(
-        \RuntimeException::class,
+        RuntimeException::class,
         'Fallo simulado al crear el ingreso'
     );
 
@@ -401,7 +403,7 @@ test('un fallo al crear una cuota pagada revierte tambien sus contadores', funct
         ->toBe(224)
         ->and($this->association->last_receipt_number)
         ->toBe(64)
-        ->and(\App\Models\Transaction::query()->count())
+        ->and(Transaction::query()->count())
         ->toBe(0);
 });
 
@@ -468,7 +470,7 @@ test('una baja con movimientos en una cuota pendiente se revierte completamente'
 
     $transaction = $second->transactions()->create([
         'type' => TransactionType::Ingreso,
-        'source_type' => \App\Enums\TransactionSourceType::Cuota,
+        'source_type' => TransactionSourceType::Cuota,
         'amount' => 75,
         'date' => now()->toDateString(),
         'description' => 'Movimiento histórico anómalo de prueba',

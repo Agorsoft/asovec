@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Registrations\Schemas;
 
+use App\Enums\EventStatus;
 use App\Enums\EventType;
 use App\Enums\Gender;
 use App\Enums\MemberStatus;
@@ -12,6 +13,7 @@ use App\Models\Association;
 use App\Models\Event;
 use App\Models\Member;
 use App\Models\Registration;
+use App\Services\AssociationClock;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\DatePicker;
@@ -25,8 +27,6 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
-use App\Enums\EventStatus;
-use App\Services\AssociationClock;
 
 class RegistrationForm
 {

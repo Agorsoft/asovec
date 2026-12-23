@@ -16,7 +16,7 @@ if (! in_array($mode, ['check', 'migrate'], true)) {
 try {
     require __DIR__.'/bootstrap.php';
 
-    $identity = DB::selectOne("
+    $identity = DB::selectOne('
         SELECT
             DATABASE() AS db_name,
             CURRENT_USER() AS account_name,
@@ -24,7 +24,7 @@ try {
             VERSION() AS mysql_version,
             @@session.transaction_isolation AS isolation_level,
             @@session.innodb_lock_wait_timeout AS lock_timeout
-    ");
+    ');
 
     echo "ENTORNO DE CONCURRENCIA\n";
     echo "======================\n";
@@ -33,11 +33,11 @@ try {
         echo $key.': '.$value.PHP_EOL;
     }
 
-    $tableCount = (int) DB::selectOne("
+    $tableCount = (int) DB::selectOne('
         SELECT COUNT(*) AS total
         FROM information_schema.TABLES
         WHERE TABLE_SCHEMA = DATABASE()
-    ")->total;
+    ')->total;
 
     echo PHP_EOL;
     echo 'Tablas existentes: '.$tableCount.PHP_EOL;

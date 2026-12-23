@@ -6,6 +6,7 @@ use App\Enums\MemberStatus;
 use App\Enums\MemberType;
 use App\Filament\Resources\Members\MemberResource;
 use App\Models\Member;
+use Filament\Actions\Action;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\ValidationException;
 
@@ -47,8 +48,7 @@ class ConvertNonMember extends EditMember
 
         if (! $member->isNoSocio()) {
             throw ValidationException::withMessages([
-                'data.status' =>
-                    'Este registro ya ha sido convertido en socio.',
+                'data.status' => 'Este registro ya ha sido convertido en socio.',
             ]);
         }
 
@@ -79,7 +79,7 @@ class ConvertNonMember extends EditMember
         ]);
     }
 
-    protected function getCancelFormAction(): \Filament\Actions\Action
+    protected function getCancelFormAction(): Action
     {
         return parent::getCancelFormAction()
             ->url(fn (): string => MemberResource::getUrl(

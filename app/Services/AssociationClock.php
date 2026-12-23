@@ -4,8 +4,8 @@ namespace App\Services;
 
 use Carbon\CarbonInterface;
 use DateTimeZone;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Date;
+use Illuminate\Support\Facades\DB;
 use UnexpectedValueException;
 
 final class AssociationClock

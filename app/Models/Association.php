@@ -4,13 +4,15 @@ namespace App\Models;
 
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentPeriod;
+use App\Services\AssociationClock;
 use Database\Factories\AssociationFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Casts\AsEnumCollection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
-use App\Services\AssociationClock;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
 
 #[Fillable([
     'name',
@@ -65,7 +67,7 @@ class Association extends Model
     ];
 
     public const RECEIPT_NUMBER_MASK_PATTERN =
-    '/\A\{(YYYY|Y:([1-4]))\}-\{(NNNN|N:([1-9]|1[0-9]))\}\z/';
+        '/\A\{(YYYY|Y:([1-4]))\}-\{(NNNN|N:([1-9]|1[0-9]))\}\z/';
 
     /**
      * @var array<string, mixed>
@@ -79,7 +81,6 @@ class Association extends Model
     /**
      * Obtiene el siguiente número de socio correlativo e incrementa el contador.
      */
-
     public static function nextMemberNumber(): int
     {
         return DB::transaction(function (): int {
@@ -104,7 +105,7 @@ class Association extends Model
             );
 
             if ($maximum >= PHP_INT_MAX) {
-                throw \Illuminate\Validation\ValidationException::withMessages([
+                throw ValidationException::withMessages([
                     'member_number' => 'Se ha alcanzado el límite de numeración de socios.',
                 ]);
             }
@@ -199,7 +200,7 @@ class Association extends Model
                 && strcmp($number, $limit) > 0
             )
         ) {
-            throw \Illuminate\Validation\ValidationException::withMessages([
+            throw ValidationException::withMessages([
                 'member_number' => 'Existe un número de socio o contador que supera el límite de numeración.',
             ]);
         }
@@ -233,7 +234,7 @@ class Association extends Model
 
             do {
                 if ($next >= PHP_INT_MAX) {
-                    throw \Illuminate\Validation\ValidationException::withMessages([
+                    throw ValidationException::withMessages([
                         'receipt_number' => 'Se ha alcanzado el límite de numeración de recibos.',
                     ]);
                 }
@@ -292,7 +293,7 @@ class Association extends Model
                         && strcmp($sequence, $limit) > 0
                     )
                 ) {
-                    throw \Illuminate\Validation\ValidationException::withMessages([
+                    throw ValidationException::withMessages([
                         'receipt_number' => 'Existe un recibo histórico que supera el límite de numeración.',
                     ]);
                 }
@@ -359,7 +360,6 @@ class Association extends Model
         return count($options) === 1 ? array_key_first($options) : null;
     }
 
-
     protected static function formatReceiptNumber(
         int $sequence,
         string $mask
@@ -370,7 +370,7 @@ class Association extends Model
             $matches,
             PREG_UNMATCHED_AS_NULL
         )) {
-            throw \Illuminate\Validation\ValidationException::withMessages([
+            throw ValidationException::withMessages([
                 'receipt_number_mask' => 'La máscara de recibo no tiene un formato válido.',
             ]);
         }
@@ -393,7 +393,6 @@ class Association extends Model
 
         return "{$year}-{$number}";
     }
-
 
     /**
      * @return array<string, string|object>
@@ -418,7 +417,7 @@ class Association extends Model
         static::saving(function (self $association): void {
             $attributes = $association->getAttributes();
 
-            \Illuminate\Support\Facades\Validator::make(
+            Validator::make(
                 $attributes,
                 [
                     'timezone' => [
@@ -430,8 +429,7 @@ class Association extends Model
                     ],
                 ],
                 [
-                    'timezone.timezone' =>
-                        'Selecciona una zona horaria válida.',
+                    'timezone.timezone' => 'Selecciona una zona horaria válida.',
                 ]
             )->validate();
 
@@ -444,7 +442,7 @@ class Association extends Model
                 ])
             );
 
-            \Illuminate\Support\Facades\Validator::make(
+            Validator::make(
                 $numbering,
                 [
                     'receipt_number_mask' => [
@@ -469,17 +467,13 @@ class Association extends Model
                     ],
                 ],
                 [
-                    'receipt_number_mask.regex' =>
-                        'La máscara de recibo no tiene un formato válido.',
+                    'receipt_number_mask.regex' => 'La máscara de recibo no tiene un formato válido.',
 
-                    'last_member_number.integer' =>
-                        'El contador de socios debe ser un número entero.',
+                    'last_member_number.integer' => 'El contador de socios debe ser un número entero.',
 
-                    'last_receipt_number.integer' =>
-                        'El contador de recibos debe ser un número entero.',
+                    'last_receipt_number.integer' => 'El contador de recibos debe ser un número entero.',
                 ]
             )->validate();
         });
     }
-
 }

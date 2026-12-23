@@ -22,6 +22,7 @@ use ZipArchive;
 final class ImportFullBackup extends Command
 {
     protected $signature = 'asovec:backup-full-import {file : Ruta privada del ZIP} {--check : Autenticar y comprobar compatibilidad sin restaurar}';
+
     protected $description = 'Comprobar o trasladar una copia completa a un destino compatible, sin sobrescribir archivos';
 
     public function handle(DatabaseBackup $backups, ExternalSqlBackup $external, DatabaseRestore $restore, WebDatabaseRestore $web): int
@@ -122,9 +123,10 @@ final class ImportFullBackup extends Command
             }
             $this->info('ZIP autenticado; inventario SQL exacto; esquema compatible.');
             $this->line('Origen: '.$stage['source_engine'].'; destino: '.$stage['destination_engine']);
-            $this->line('Registros de negocio: '.array_sum($stage['counts']).'; archivos: '.count($refs).'; nuevos: '.$new.'; idénticos: '.(count($refs)-$new));
+            $this->line('Registros de negocio: '.array_sum($stage['counts']).'; archivos: '.count($refs).'; nuevos: '.$new.'; idénticos: '.(count($refs) - $new));
             if ($this->option('check')) {
                 $this->info('Comprobación finalizada; no se han modificado datos ni archivos de negocio.');
+
                 return self::SUCCESS;
             }
             $database = $target->config['database'];
@@ -155,6 +157,7 @@ final class ImportFullBackup extends Command
             });
             $this->line('Copia preventiva: '.$result['prior']);
             $this->line('Resultado: '.$result['status'].'. Mantenga el mantenimiento hasta comprobar el destino.');
+
             return $result['status'] === 'restored' ? self::SUCCESS : self::FAILURE;
         } catch (BackupSafetyException $e) {
             $this->error($e->getMessage());
@@ -166,7 +169,10 @@ final class ImportFullBackup extends Command
                 $zip->close();
             }
             if ($stage !== null) {
-                try { $external->discard($stage['name'], null, true); } catch (\Throwable) {}
+                try {
+                    $external->discard($stage['name'], null, true);
+                } catch (\Throwable) {
+                }
             }
             if ($scratch !== null && is_dir($scratch) && ! is_link($scratch)) {
                 foreach (scandir($scratch) ?: [] as $name) {
@@ -180,6 +186,7 @@ final class ImportFullBackup extends Command
             }
             WebRestoreGate::unlock($gate);
         }
+
         return self::FAILURE;
     }
 }

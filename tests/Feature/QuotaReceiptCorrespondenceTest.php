@@ -9,6 +9,7 @@ use App\Models\Association;
 use App\Models\Member;
 use App\Models\Quota;
 use App\Models\QuotaType;
+use App\Models\Transaction;
 use App\Models\User;
 use App\Services\TransactionReceiptService;
 use Illuminate\Support\Facades\DB;
@@ -49,10 +50,11 @@ function correspondenceQuota(bool $paid = true, bool $cancelled = false): Quota
     if ($cancelled) {
         $quota->update(['status' => QuotaStatus::Cancelada]);
     }
+
     return $quota->refresh();
 }
 
-function correspondenceMovement(Quota $quota, TransactionType $type): \App\Models\Transaction
+function correspondenceMovement(Quota $quota, TransactionType $type): Transaction
 {
     return $quota->transactions()->where('type', $type->value)->sole();
 }

@@ -3,13 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Enums\PdfEngine;
+use App\Enums\TransactionType;
 use App\Models\Association;
 use App\Models\Registration;
 use App\Services\PdfService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\View;
-use App\Enums\TransactionType;
 
 class RegistrationReceiptController extends Controller
 {
