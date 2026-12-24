@@ -5,6 +5,8 @@ use App\Enums\MemberType;
 use App\Enums\PaymentPeriod;
 use App\Enums\QuotaStatus;
 use App\Enums\TransactionType;
+use App\Filament\Resources\Members\Pages\ViewMember;
+use App\Filament\Resources\Members\RelationManagers\QuotasRelationManager;
 use App\Models\Association;
 use App\Models\Member;
 use App\Models\Quota;
@@ -13,6 +15,7 @@ use App\Models\Transaction;
 use App\Models\User;
 use App\Services\TransactionReceiptService;
 use Illuminate\Support\Facades\DB;
+use Livewire\Livewire;
 
 beforeEach(function () {
     Association::factory()->create([
@@ -147,3 +150,60 @@ test('correspondencia conserva aviso pendiente y no permite justificante de cobr
     expect($this->get(correspondenceReceiptUrl($quota))->status())->toBeIn([403, 404]);
     $this->get(correspondenceReceiptUrl($quota, 'pending_notice'))->assertOk();
 });
+
+test('la relación de cuotas del socio solo ofrece los documentos que permite el controlador', function (string $scenario, bool $receipt, bool $refund, bool $notice) {
+    $quota = match ($scenario) {
+        'pending', 'overdue' => correspondenceQuota(paid: false),
+        'cancelled' => correspondenceQuota(paid: false, cancelled: true),
+        'refunded', 'invalid_income', 'invalid_refund' => correspondenceQuota(cancelled: true),
+        default => correspondenceQuota(),
+    };
+
+    if ($scenario === 'overdue') {
+        $quota->update([
+            'due_date' => now()->subDay()->toDateString(),
+            'status' => QuotaStatus::Vencida,
+        ]);
+    }
+
+    if (in_array($scenario, ['invalid_income', 'invalid_refund'], true)) {
+        $movement = correspondenceMovement($quota, $scenario === 'invalid_income' ? TransactionType::Ingreso : TransactionType::Gasto);
+        DB::table('transactions')->where('id', $movement->id)->update(['amount' => '60.26']);
+    }
+
+    $quota->refresh();
+    $movements = $quota->transactions()->orderBy('id')->get()->toArray();
+
+    $component = Livewire::test(QuotasRelationManager::class, [
+        'ownerRecord' => $quota->member,
+        'pageClass' => ViewMember::class,
+    ])->assertCanSeeTableRecords([$quota]);
+
+    foreach ([
+        'printReceiptFull' => ['full', $receipt],
+        'printReceiptAssociation' => ['association', $receipt],
+        'printReceiptMember' => ['member', $receipt],
+        'printRefundReceipt' => ['refund', $refund],
+        'printRefundReceiptAssociation' => ['refund_association', $refund],
+        'printRefundReceiptMember' => ['refund_member', $refund],
+        'printPendingNotice' => ['pending_notice', $notice],
+    ] as $action => [$type, $visible]) {
+        if ($visible) {
+            $component->assertTableActionVisible($action, $quota);
+        } else {
+            $component->assertTableActionHidden($action, $quota);
+        }
+
+        $this->get(correspondenceReceiptUrl($quota, $type))->assertStatus($visible ? 200 : 404);
+    }
+
+    expect($quota->transactions()->orderBy('id')->get()->toArray())->toBe($movements);
+})->with([
+    'pendiente' => ['pending', false, false, true],
+    'vencida' => ['overdue', false, false, true],
+    'pagada' => ['paid', true, false, false],
+    'cancelada sin cobro' => ['cancelled', false, false, false],
+    'cancelada con devolución' => ['refunded', true, true, false],
+    'ingreso incoherente' => ['invalid_income', false, false, false],
+    'devolución incoherente' => ['invalid_refund', true, false, false],
+]);

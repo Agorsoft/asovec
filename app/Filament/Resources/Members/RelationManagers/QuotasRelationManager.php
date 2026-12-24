@@ -236,7 +236,7 @@ class QuotasRelationManager extends RelationManager
                         ->label('Recibo de asociación')
                         ->icon('heroicon-o-building-office-2')
                         ->color('gray')
-                        ->visible(fn (Quota $record): bool => ! in_array($record->status, [QuotaStatus::Cancelada, QuotaStatus::Pendiente], true))
+                        ->visible(fn (Quota $record): bool => $record->canPrintReceipt())
                         ->url(fn (Quota $record): string => route('quotas.receipt.show', [
                             'quota' => $record->id,
                             'type' => 'association',
@@ -246,7 +246,7 @@ class QuotasRelationManager extends RelationManager
                         ->label('Recibo de socio')
                         ->icon('heroicon-o-user')
                         ->color('gray')
-                        ->visible(fn (Quota $record): bool => ! in_array($record->status, [QuotaStatus::Cancelada, QuotaStatus::Pendiente], true))
+                        ->visible(fn (Quota $record): bool => $record->canPrintReceipt())
                         ->url(fn (Quota $record): string => route('quotas.receipt.show', [
                             'quota' => $record->id,
                             'type' => 'member',
@@ -266,7 +266,7 @@ class QuotasRelationManager extends RelationManager
                         ->label('Nota de asociación')
                         ->icon('heroicon-o-building-office-2')
                         ->color('warning')
-                        ->visible(fn (Quota $record): bool => $record->canPrintReceipt())
+                        ->visible(fn (Quota $record): bool => $record->canPrintRefundReceipt())
                         ->url(fn (Quota $record): string => route('quotas.receipt.show', [
                             'quota' => $record->id,
                             'type' => 'refund_association',
@@ -276,7 +276,7 @@ class QuotasRelationManager extends RelationManager
                         ->label('Nota de socio')
                         ->icon('heroicon-o-user')
                         ->color('warning')
-                        ->visible(fn (Quota $record): bool => $record->canPrintReceipt())
+                        ->visible(fn (Quota $record): bool => $record->canPrintRefundReceipt())
                         ->url(fn (Quota $record): string => route('quotas.receipt.show', [
                             'quota' => $record->id,
                             'type' => 'refund_member',
