@@ -23,6 +23,7 @@ use Filament\Tables\Columns\Summarizers\Sum;
 use Filament\Tables\Columns\Summarizers\Summarizer;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
+use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -71,10 +72,11 @@ class RegistrationsRelationManager extends RelationManager
                             ->columnSpanFull(),
                         TextEntry::make('payment_method')
                             ->label('Método de pago')
+                            ->state(fn (Registration $record): ?string => $record->is_invitation ? 'Invitación (sin cobro)' : $record->payment_method)
                             ->placeholder('—')
                             ->columnSpan(1),
                         TextEntry::make('paid_at')
-                            ->label('Fecha de pago')
+                            ->label(fn (Registration $record): string => $record->is_invitation ? 'Fecha de confirmación' : 'Fecha de pago')
                             ->date('d/m/Y')
                             ->placeholder('—')
                             ->columnSpan(1),
@@ -89,6 +91,10 @@ class RegistrationsRelationManager extends RelationManager
                         TextEntry::make('discount_amount')
                             ->label('Bonificación')
                             ->money('EUR'),
+                        TextEntry::make('invitation_amount')
+                            ->label('Gratuidad por invitación')
+                            ->money('EUR')
+                            ->visible(fn (Registration $record): bool => $record->is_invitation),
                         TextEntry::make('total_amount')
                             ->label('Importe total')
                             ->state(fn (Registration $record): string => $record->total_amount)
@@ -105,6 +111,12 @@ class RegistrationsRelationManager extends RelationManager
                         TextEntry::make('sale_companion_units')->label('Acompañante')->state(fn (Registration $record): int => $record->saleQuantities()['companion_quantity'] ?? 0),
                         TextEntry::make('sale_non_member_units')->label('No socio')->state(fn (Registration $record): int => $record->saleQuantities()['non_member_quantity'] ?? 0),
                     ])->columns(3)->columnSpanFull(),
+                Section::make('Invitación')
+                    ->visible(fn (Registration $record): bool => $record->is_invitation)
+                    ->schema([
+                        TextEntry::make('invitation_reason')->label('Motivo')->placeholder('—'),
+                        TextEntry::make('invitationAuthor.name')->label('Autorizada por')->placeholder('—'),
+                    ])->columns(2)->columnSpanFull(),
                 TextEntry::make('notes')
                     ->label('Notas')
                     ->placeholder('—')
@@ -190,17 +202,33 @@ class RegistrationsRelationManager extends RelationManager
                     ->label('Bonificación')
                     ->money('EUR')
                     ->summarize(Sum::make()->money('EUR', locale: 'es_ES')),
+                TextColumn::make('invitation_amount')
+                    ->label('Invitación')
+                    ->state(fn (Registration $record): ?string => $record->is_invitation ? $record->invitation_amount : null)
+                    ->money('EUR')
+                    ->badge()
+                    ->color('info')
+                    ->placeholder('—')
+                    ->visible(fn (): bool => $this->getOwnerRecord()->event_type === EventType::Evento)
+                    ->summarize(Summarizer::make()->using(fn (QueryBuilder $query): float => (float) $query
+                        ->select([])->selectRaw('COALESCE(SUM('.Registration::INVITATION_AMOUNT_SQL.'), 0) as aggregate')->value('aggregate'))->money('EUR', locale: 'es_ES')),
                 TextColumn::make('total_amount')
                     ->label('Total')
                     ->money('EUR')
                     ->summarize(Summarizer::make()->using(fn (QueryBuilder $query): float => (float) $query
-                        ->select([])->selectRaw('COALESCE(SUM(amount + surcharge_amount - COALESCE(discount_amount, 0)), 0) as aggregate')->value('aggregate'))->money('EUR', locale: 'es_ES')),
+                        ->select([])->selectRaw('COALESCE(SUM('.Registration::TOTAL_AMOUNT_SQL.'), 0) as aggregate')->value('aggregate'))->money('EUR', locale: 'es_ES')),
                 TextColumn::make('paid_at')
                     ->label('Pagada')
+                    ->state(fn (Registration $record) => $record->is_invitation ? null : $record->paid_at)
                     ->dateTime('d/m/Y H:i')
                     ->placeholder('—'),
             ])
             ->filters([
+                TernaryFilter::make('is_invitation')
+                    ->label('Invitaciones')
+                    ->trueLabel('Solo invitaciones')
+                    ->falseLabel('Sin invitación')
+                    ->placeholder('Todas'),
                 Filter::make('status')
                     ->label('Estado')
                     ->schema([

@@ -18,6 +18,7 @@ use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
+use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -79,16 +80,29 @@ class RegistrationsTable
                 TextColumn::make('discount_amount')
                     ->label('Bonificación')
                     ->money('EUR'),
+                TextColumn::make('invitation_amount')
+                    ->label('Invitación')
+                    ->state(fn (Registration $record): ?string => $record->is_invitation ? $record->invitation_amount : null)
+                    ->money('EUR')
+                    ->badge()
+                    ->color('info')
+                    ->placeholder('—'),
                 TextColumn::make('total_amount')
                     ->label('Total')
                     ->money('EUR'),
                 TextColumn::make('paid_at')
                     ->label('Pagada')
+                    ->state(fn (Registration $record) => $record->is_invitation ? null : $record->paid_at)
                     ->date('d/m/Y')
                     ->placeholder('—')
                     ->sortable(),
             ])
             ->filters([
+                TernaryFilter::make('is_invitation')
+                    ->label('Invitaciones')
+                    ->trueLabel('Solo invitaciones')
+                    ->falseLabel('Sin invitación')
+                    ->placeholder('Todas'),
 
                 SelectFilter::make('status')
                     ->label('Estado')
@@ -140,16 +154,16 @@ class RegistrationsTable
                                 ->options(fn (): array => Association::paymentMethodOptions())
                                 ->default(fn (): ?string => Association::defaultPaymentMethod())
                                 ->native(false)
-                                ->required(),
+                                ->visible(fn (Registration $record): bool => ! $record->is_invitation)
+                                ->required(fn (Registration $record): bool => ! $record->is_invitation),
                             Textarea::make('notes')
                                 ->label('Notas')
                                 ->rows(3),
                         ])
                         ->action(function (Registration $record, array $data): void {
                             abort_unless(RegistrationResource::canEdit($record), 403);
-                            $paymentMethod = $data['payment_method'] instanceof PaymentMethod
-                                ? $data['payment_method']->value
-                                : (string) $data['payment_method'];
+                            $paymentMethod = $data['payment_method'] ?? null;
+                            $paymentMethod = $paymentMethod instanceof PaymentMethod ? $paymentMethod->value : $paymentMethod;
 
                             $record->confirm(
                                 $paymentMethod,

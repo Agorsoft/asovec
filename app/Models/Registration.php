@@ -37,6 +37,8 @@ class Registration extends Model
         'amount',
         'surcharge_amount',
         'discount_amount',
+        'is_invitation',
+        'invitation_reason',
         'unit_member_discount',
         'unit_companion_discount',
         'payment_method',
@@ -48,6 +50,10 @@ class Registration extends Model
         'unit_base_price',
         'unit_companion_surcharge',
         'unit_non_member_surcharge',
+    ];
+
+    protected $attributes = [
+        'is_invitation' => false,
     ];
 
     protected $appends = [
@@ -62,6 +68,7 @@ class Registration extends Model
             'amount' => 'decimal:2',
             'surcharge_amount' => 'decimal:2',
             'discount_amount' => 'decimal:2',
+            'is_invitation' => 'boolean',
             'unit_member_discount' => 'decimal:2',
             'unit_companion_discount' => 'decimal:2',
             'paid_at' => 'datetime',
@@ -84,15 +91,61 @@ class Registration extends Model
         return number_format($cents / 100, 2, '.', '');
     }
 
+    // The historical tariff remains unchanged. These expressions also serve SQL summaries.
+    public const TARIFF_SQL = 'amount + surcharge_amount - COALESCE(discount_amount, 0)';
+
+    public const INVITATION_AMOUNT_SQL = 'CASE WHEN is_invitation = 1 THEN ('.self::TARIFF_SQL.') ELSE 0 END';
+
+    public const TOTAL_AMOUNT_SQL = 'CASE WHEN is_invitation = 1 THEN 0 ELSE ('.self::TARIFF_SQL.') END';
+
+    private function tariffCents(): int
+    {
+        return self::moneyToCents($this->amount)
+            + self::moneyToCents($this->surcharge_amount)
+            - self::moneyToCents($this->discount_amount);
+    }
+
+    protected function invitationAmount(): Attribute
+    {
+        return Attribute::make(
+            get: fn (): string => self::centsToMoney($this->is_invitation ? $this->tariffCents() : 0),
+        );
+    }
+
     protected function totalAmount(): Attribute
     {
         return Attribute::make(
-            get: fn (): string => self::centsToMoney(
-                self::moneyToCents($this->amount)
-                + self::moneyToCents($this->surcharge_amount)
-                - self::moneyToCents($this->discount_amount)
-            ),
+            get: fn (): string => self::centsToMoney($this->is_invitation ? 0 : $this->tariffCents()),
         );
+    }
+
+    public function invitationAuthor(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'invited_by');
+    }
+
+    private function prepareInvitation(): void
+    {
+        if (! $this->exists) {
+            $this->is_invitation = (bool) $this->is_invitation;
+            $reason = $this->invitation_reason;
+            if ($this->is_invitation && $reason !== null && (! is_string($reason) || mb_strlen($reason) > 500)) {
+                throw ValidationException::withMessages(['invitation_reason' => 'El motivo de la invitación admite un máximo de 500 caracteres.']);
+            }
+
+            $this->invitation_reason = $this->is_invitation && filled($reason) ? trim($reason) : null;
+            $this->invited_by = $this->is_invitation ? User::current()?->getKey() : null;
+        }
+
+        if (! $this->is_invitation) {
+            return;
+        }
+
+        $this->payment_method = null;
+        if (! $this->exists || $this->getOriginal('status') === RegistrationStatus::Pendiente) {
+            // paid_at is the existing confirmation timestamp; no payment is implied for invitations.
+            $this->paid_at = $this->status === RegistrationStatus::Confirmada ? AssociationClock::localDateTime() : null;
+        }
     }
 
     /** Hold the campaign lock until the sale and its accounting records are committed. */
@@ -104,6 +157,10 @@ class Registration extends Model
             if (! $this->exists) {
                 $this->setRelation('event', $event);
             }
+            if ($this->is_invitation && $event?->event_type !== EventType::Evento) {
+                throw ValidationException::withMessages(['is_invitation' => 'Las invitaciones gratuitas solo se admiten en eventos, no en ventas especiales.']);
+            }
+
             if ($event?->event_type === EventType::Venta) {
                 if ($this->exists) {
                     $current = static::query()->lockForUpdate()->findOrFail($this->getKey());
@@ -123,7 +180,7 @@ class Registration extends Model
                 $this->status ??= RegistrationStatus::Pendiente;
                 if ($this->status === RegistrationStatus::Confirmada) {
                     $this->paid_at ??= AssociationClock::localDateTime();
-                    if (! filled($this->payment_method)) {
+                    if (! $this->is_invitation && ! filled($this->payment_method)) {
                         $this->payment_method = Association::defaultPaymentMethod() ?: 'Transferencia';
                     }
                 }
@@ -163,6 +220,8 @@ class Registration extends Model
                 }
             }
 
+            $this->prepareInvitation();
+
             // Apply payment defaults before the model events run, including free registrations.
             if ($event && $event->event_type !== EventType::Venta && (
                 ($this->exists && (float) $this->getRawOriginal('discount_amount') > 0)
@@ -171,7 +230,7 @@ class Registration extends Model
                 $this->status ??= RegistrationStatus::Pendiente;
                 if ($this->status === RegistrationStatus::Confirmada && (! $this->exists || $this->getOriginal('status') === RegistrationStatus::Pendiente)) {
                     $this->paid_at ??= AssociationClock::localDateTime();
-                    if (! filled($this->payment_method)) {
+                    if (! $this->is_invitation && ! filled($this->payment_method)) {
                         $this->payment_method = Association::defaultPaymentMethod() ?: 'Transferencia';
                     }
                 }
@@ -195,7 +254,7 @@ class Registration extends Model
 
                 $this->paid_at ??= AssociationClock::localDateTime();
 
-                if (! filled($this->payment_method)) {
+                if (! $this->is_invitation && ! filled($this->payment_method)) {
                     $this->payment_method =
                         Association::defaultPaymentMethod() ?: 'Transferencia';
                 }
@@ -208,6 +267,12 @@ class Registration extends Model
     protected function validateAccountingUpdate(self $current): void
     {
         $originalStatus = $current->status;
+
+        if ($this->isDirty(['is_invitation', 'invitation_reason', 'invited_by'])) {
+            throw ValidationException::withMessages([
+                'is_invitation' => 'La invitación registrada no se puede modificar. Cancela la inscripción y registra una nueva.',
+            ]);
+        }
 
         // Proteger los datos originales de inscripciones ordinarias pendientes.
         if (
@@ -466,7 +531,7 @@ class Registration extends Model
         return $this->morphMany(Transaction::class, 'reference');
     }
 
-    public function confirm(string $paymentMethod, ?string $notes = null): void
+    public function confirm(?string $paymentMethod, ?string $notes = null): void
     {
         DB::transaction(function () use ($paymentMethod, $notes): void {
             // Mantener el mismo orden de bloqueo que save().
@@ -495,6 +560,10 @@ class Registration extends Model
                 ]);
             }
 
+            if (! $registration->is_invitation && $paymentMethod === null) {
+                throw ValidationException::withMessages(['payment_method' => 'Selecciona un método de pago.']);
+            }
+
             if (
                 $registration->event_id != $event->id
                 || $event->status === EventStatus::Cancelado
@@ -513,6 +582,9 @@ class Registration extends Model
                 'amount',
                 'surcharge_amount',
                 'discount_amount',
+                'is_invitation',
+                'invitation_reason',
+                'invited_by',
                 ...DirectSaleService::QUANTITIES,
             ] as $field) {
                 if (
@@ -536,7 +608,7 @@ class Registration extends Model
             $registration->forceFill([
                 'status' => RegistrationStatus::Confirmada,
                 'paid_at' => AssociationClock::localDateTime(),
-                'payment_method' => $paymentMethod,
+                'payment_method' => $registration->is_invitation ? null : $paymentMethod,
                 'notes' => $notes ?? $registration->notes,
             ])->save();
         });
@@ -574,7 +646,7 @@ class Registration extends Model
             ]);
         }
 
-        if ($total === 0) {
+        if ($total === 0 || $this->is_invitation) {
             return;
         }
 
@@ -920,6 +992,14 @@ class Registration extends Model
 
     protected function createRefundTransactions(): void
     {
+        if ($this->is_invitation) {
+            if ($this->transactions()->exists()) {
+                throw ValidationException::withMessages(['status' => 'La invitación tiene movimientos contables inesperados. Revise su historial antes de cancelar.']);
+            }
+
+            return;
+        }
+
         $refundDate = AssociationClock::today();
 
         $incomeTransactions = $this->transactions()
@@ -1012,6 +1092,10 @@ class Registration extends Model
 
     private function matchingReceiptIncome(): ?Transaction
     {
+        if ($this->is_invitation) {
+            return null;
+        }
+
         if (! in_array($this->status, [
             RegistrationStatus::Confirmada,
             RegistrationStatus::Cancelada,
@@ -1117,7 +1201,11 @@ class Registration extends Model
 
         $surcharge = self::moneyToCents($this->surcharge_amount);
 
-        if ($base === 0 && $surcharge === 0) {
+        if ($this->is_invitation || ($base === 0 && $surcharge === 0)) {
+            if ($this->is_invitation && (! $this->event || $this->isVentaEspecial() || ! filled($this->paid_at) || filled($this->payment_method) || min($base, $surcharge) < 0)) {
+                return false;
+            }
+
             return $this->status === RegistrationStatus::Confirmada
                 && filled($this->registration_number)
                 && ! $this->transactions()->exists();

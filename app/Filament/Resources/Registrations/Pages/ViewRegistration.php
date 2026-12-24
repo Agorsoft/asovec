@@ -86,16 +86,16 @@ class ViewRegistration extends ViewRecord
                         ->options(fn (): array => Association::paymentMethodOptions())
                         ->default(fn (): ?string => Association::defaultPaymentMethod())
                         ->native(false)
-                        ->required(),
+                        ->visible(fn (): bool => ! $this->record->is_invitation)
+                        ->required(fn (): bool => ! $this->record->is_invitation),
                     Textarea::make('notes')
                         ->label('Notas')
                         ->rows(3),
                 ])
                 ->action(function (array $data): void {
                     abort_unless(RegistrationResource::canEdit($this->record), 403);
-                    $paymentMethod = $data['payment_method'] instanceof PaymentMethod
-                        ? $data['payment_method']->value
-                        : (string) $data['payment_method'];
+                    $paymentMethod = $data['payment_method'] ?? null;
+                    $paymentMethod = $paymentMethod instanceof PaymentMethod ? $paymentMethod->value : $paymentMethod;
 
                     $this->record->confirm(
                         $paymentMethod,

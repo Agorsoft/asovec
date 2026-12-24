@@ -157,7 +157,7 @@
 						</tr>
 						<tr class="ereceipt-titulo">
 							<td colspan="2">
-								RECIBO DE INSCRIPCIÓN A EVENTO
+								{{ $registration->is_invitation ? 'JUSTIFICANTE DE INVITACIÓN' : 'RECIBO DE INSCRIPCIÓN A EVENTO' }}
 							</td>
 						</tr>
 						<tr class="ereceipt-nombre">
@@ -168,20 +168,23 @@
 								<p>Recibo:<br>
 									<span><strong>{{ $registration->registration_number }}</strong></span></p>
 								<p>Fechas: <span>{{ $eventStartDate }}</span> - <span>{{ $eventEndDate }}</span></p>
-								<p>Fecha Pago: <span>{{ $eventPaymentDate }}</span></p>
+								<p>{{ $registration->is_invitation ? 'Fecha confirmación:' : 'Fecha Pago:' }} <span>{{ $eventPaymentDate }}</span></p>
 							</td>
 							<td class="event-right">
 								<p>Participante:<br>
 									<span><strong>{{ $registration->member?->full_name ?? '-' }}</strong></span></p>
 								<p>Tipo: <span>{{ $registration->registration_type?->getLabel() ?? '-' }}</span></p>
-								<p>Forma de pago: <span>{{ $registration->payment_method ?? '-' }}</span></p>
+								<p>Forma de pago: <span>{{ $registration->is_invitation ? 'Invitación (sin cobro)' : ($registration->payment_method ?? '-') }}</span></p>
 								@if ($registration->isVentaEspecial())
 								    @foreach ($registration->saleLines() as $line)
 								        <p style="font-size: 9pt; line-height: 1.15; margin: 0;">{{ $line['label'] }}: {{ $line['quantity'] }} × {{ number_format($line['price'], 2, ',', '.') }} € = {{ number_format($line['total'], 2, ',', '.') }} €</p>
 								    @endforeach
 								@endif
-                                @if ((float) $registration->discount_amount > 0)
+                                @if ((float) $registration->discount_amount > 0 || $registration->is_invitation)
                                     <p style="font-size: 9pt; line-height: 1.15; margin: 0;">Base: {{ number_format((float) $registration->amount, 2, ',', '.') }} € · Bonificación: -{{ number_format((float) $registration->discount_amount, 2, ',', '.') }} € · Recargo: {{ number_format((float) $registration->surcharge_amount, 2, ',', '.') }} €</p>
+                                @endif
+                                @if ($registration->is_invitation)
+                                    <p style="font-size: 9pt; line-height: 1.15; margin: 0;">Gratuidad por invitación: -{{ number_format((float) $registration->invitation_amount, 2, ',', '.') }} €</p>
                                 @endif
 							</td>
 						</tr>

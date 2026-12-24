@@ -18,6 +18,7 @@ use Filament\Schemas\Schema;
 use Filament\Support\Enums\FontWeight;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
+use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
 
@@ -64,10 +65,11 @@ class RegistrationsRelationManager extends RelationManager
                             ->columnSpanFull(),
                         TextEntry::make('payment_method')
                             ->label('Método de pago')
+                            ->state(fn (Registration $record): ?string => $record->is_invitation ? 'Invitación (sin cobro)' : $record->payment_method)
                             ->placeholder('—')
                             ->columnSpan(1),
                         TextEntry::make('paid_at')
-                            ->label('Fecha de pago')
+                            ->label(fn (Registration $record): string => $record->is_invitation ? 'Fecha de confirmación' : 'Fecha de pago')
                             ->date('d/m/Y')
                             ->placeholder('—')
                             ->columnSpan(1),
@@ -82,6 +84,10 @@ class RegistrationsRelationManager extends RelationManager
                         TextEntry::make('discount_amount')
                             ->label('Bonificación')
                             ->money('EUR'),
+                        TextEntry::make('invitation_amount')
+                            ->label('Gratuidad por invitación')
+                            ->money('EUR')
+                            ->visible(fn (Registration $record): bool => $record->is_invitation),
                         TextEntry::make('total_amount')
                             ->label('Importe total')
                             ->state(fn (Registration $record): string => $record->total_amount)
@@ -91,6 +97,12 @@ class RegistrationsRelationManager extends RelationManager
                     ])
                     ->columnSpan(1)
                     ->columns(6),
+                Section::make('Invitación')
+                    ->visible(fn (Registration $record): bool => $record->is_invitation)
+                    ->schema([
+                        TextEntry::make('invitation_reason')->label('Motivo')->placeholder('—'),
+                        TextEntry::make('invitationAuthor.name')->label('Autorizada por')->placeholder('—'),
+                    ])->columns(2)->columnSpanFull(),
                 TextEntry::make('notes')
                     ->label('Notas')
                     ->placeholder('—')
@@ -120,13 +132,26 @@ class RegistrationsRelationManager extends RelationManager
                     ->label('Recargo')
                     ->money('EUR'),
                 TextColumn::make('discount_amount')->label('Bonificación')->money('EUR'),
+                TextColumn::make('invitation_amount')
+                    ->label('Invitación')
+                    ->state(fn (Registration $record): ?string => $record->is_invitation ? $record->invitation_amount : null)
+                    ->money('EUR')
+                    ->badge()
+                    ->color('info')
+                    ->placeholder('—'),
                 TextColumn::make('total_amount')->label('Total')->money('EUR'),
                 TextColumn::make('paid_at')
                     ->label('Pagada')
+                    ->state(fn (Registration $record) => $record->is_invitation ? null : $record->paid_at)
                     ->date('d/m/Y')
                     ->placeholder('—'),
             ])
             ->filters([
+                TernaryFilter::make('is_invitation')
+                    ->label('Invitaciones')
+                    ->trueLabel('Solo invitaciones')
+                    ->falseLabel('Sin invitación')
+                    ->placeholder('Todas'),
                 SelectFilter::make('status')
                     ->options(RegistrationStatus::class),
             ])
