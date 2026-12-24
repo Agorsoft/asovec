@@ -18,6 +18,8 @@ class ListDocumentTemplates extends ListRecords
     protected function getHeaderActions(): array
     {
         return [
+            CreateAction::make(),
+
             Action::make('download_sample')
                 ->label('Descargar plantilla de ejemplo')
                 ->icon('heroicon-o-arrow-down-tray')
@@ -29,8 +31,6 @@ class ListDocumentTemplates extends ListRecords
                         ['Content-Type' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document']
                     );
                 }),
-
-            CreateAction::make(),
         ];
     }
 

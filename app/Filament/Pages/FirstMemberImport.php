@@ -211,15 +211,16 @@ class FirstMemberImport extends Page implements HasForms
     protected function getFormActions(): array
     {
         return [
-            Action::make('download_example')
-                ->label('Descargar Ejemplo')
-                ->icon(Heroicon::ArrowDownTray)
-                ->url(route('members.import.download-example'), shouldOpenInNewTab: true),
             Action::make('import')
                 ->label('Importar')
                 ->icon(Heroicon::Check)
                 ->submit('import')
                 ->color('success'),
+            Action::make('download_example')
+                ->label('Descargar ejemplo')
+                ->icon(Heroicon::ArrowDownTray)
+                ->color('gray')
+                ->url(route('members.import.download-example'), shouldOpenInNewTab: true),
         ];
     }
 

@@ -23,6 +23,7 @@ class ViewMember extends ViewRecord
             Action::make('downloadPhoto')
                 ->label('Descargar foto')
                 ->icon('heroicon-o-arrow-down-tray')
+                ->color('gray')
                 ->visible(fn (): bool => MemberPhoto::previewUrl($this->record) !== null)
                 ->url(fn (): string => route('members.photo.download', $this->record)),
             EditAction::make(),

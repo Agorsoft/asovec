@@ -37,6 +37,7 @@ class TransactionsTable
                 Action::make('exportTransactions')
                     ->label('Exportar')
                     ->icon('heroicon-o-arrow-down-tray')
+                    ->color('gray')
                     ->schema([
                         CheckboxList::make('optional_columns')
                             ->label('Columnas opcionales')
@@ -240,36 +241,7 @@ class TransactionsTable
                 ActionGroup::make([
                     ViewAction::make()
                         ->label('Ver'),
-                    EditAction::make()
-                        ->label('Editar')
-                        ->disabled(fn (Transaction $record): bool => $record->source_type !== TransactionSourceType::Manual),
 
-                    Action::make('printReceiptFull')
-                        ->label('Imprimir justificante A4')
-                        ->icon('heroicon-o-printer')
-                        ->visible(fn (Transaction $record): bool => TransactionReceiptService::canPrint($record)
-                        )
-                        ->url(fn (Transaction $record): ?string => TransactionReceiptService::url($record, 'full')
-                        )
-                        ->openUrlInNewTab(),
-
-                    Action::make('printReceiptAssociation')
-                        ->label('Original asociación A5')
-                        ->icon('heroicon-o-building-office-2')
-                        ->visible(fn (Transaction $record): bool => TransactionReceiptService::canPrint($record)
-                        )
-                        ->url(fn (Transaction $record): ?string => TransactionReceiptService::url($record, 'association')
-                        )
-                        ->openUrlInNewTab(),
-
-                    Action::make('printReceiptRecipient')
-                        ->label('Copia interesado A5')
-                        ->icon('heroicon-o-user')
-                        ->visible(fn (Transaction $record): bool => TransactionReceiptService::canPrint($record)
-                        )
-                        ->url(fn (Transaction $record): ?string => TransactionReceiptService::url($record, 'recipient')
-                        )
-                        ->openUrlInNewTab(),
                     Action::make('viewRelatedTransaction')
                         ->label(fn (Transaction $record): string => $record->type === TransactionType::Gasto
                                 ? 'Ver ingreso original'
@@ -289,6 +261,40 @@ class TransactionsTable
                                 $related->first()
                             );
                         }),
+
+                    Action::make('printReceiptFull')
+                        ->label('Justificante completo A4')
+                        ->icon('heroicon-o-printer')
+                        ->color('gray')
+                        ->visible(fn (Transaction $record): bool => TransactionReceiptService::canPrint($record)
+                        )
+                        ->url(fn (Transaction $record): ?string => TransactionReceiptService::url($record, 'full')
+                        )
+                        ->openUrlInNewTab(),
+
+                    Action::make('printReceiptAssociation')
+                        ->label('Original asociación A5')
+                        ->icon('heroicon-o-building-office-2')
+                        ->color('gray')
+                        ->visible(fn (Transaction $record): bool => TransactionReceiptService::canPrint($record)
+                        )
+                        ->url(fn (Transaction $record): ?string => TransactionReceiptService::url($record, 'association')
+                        )
+                        ->openUrlInNewTab(),
+
+                    Action::make('printReceiptRecipient')
+                        ->label('Copia interesado A5')
+                        ->icon('heroicon-o-user')
+                        ->color('gray')
+                        ->visible(fn (Transaction $record): bool => TransactionReceiptService::canPrint($record)
+                        )
+                        ->url(fn (Transaction $record): ?string => TransactionReceiptService::url($record, 'recipient')
+                        )
+                        ->openUrlInNewTab(),
+
+                    EditAction::make()
+                        ->label('Editar')
+                        ->disabled(fn (Transaction $record): bool => $record->source_type !== TransactionSourceType::Manual),
                 ]),
             ])
             ->emptyStateHeading('No hay transacciones registradas.');

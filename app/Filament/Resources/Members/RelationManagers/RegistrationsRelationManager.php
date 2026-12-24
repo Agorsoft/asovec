@@ -159,37 +159,8 @@ class RegistrationsRelationManager extends RelationManager
                 CreateAction::make(),
             ])
             ->recordActions([
+                ViewAction::make(),
                 ActionGroup::make([
-                    Action::make('printRefundReceipt')
-                        ->label('Nota de devolución')
-                        ->icon('heroicon-o-document-duplicate')
-                        ->color('warning')
-                        ->visible(fn (Registration $record): bool => $record->canPrintRefundReceipt())
-                        ->url(fn (Registration $record): string => route('registrations.receipt.show', [
-                            'registration' => $record->id,
-                            'type' => 'refund',
-                        ]))
-                        ->openUrlInNewTab(),
-                    Action::make('printRefundReceiptAssociation')
-                        ->label('Nota de asociación')
-                        ->icon('heroicon-o-building-office-2')
-                        ->color('warning')
-                        ->visible(fn (Registration $record): bool => $record->canPrintRefundReceipt())
-                        ->url(fn (Registration $record): string => route('registrations.receipt.show', [
-                            'registration' => $record->id,
-                            'type' => 'refund_association',
-                        ]))
-                        ->openUrlInNewTab(),
-                    Action::make('printRefundReceiptParticipant')
-                        ->label('Nota de participante')
-                        ->icon('heroicon-o-user')
-                        ->color('warning')
-                        ->visible(fn (Registration $record): bool => $record->canPrintRefundReceipt())
-                        ->url(fn (Registration $record): string => route('registrations.receipt.show', [
-                            'registration' => $record->id,
-                            'type' => 'refund_member',
-                        ]))
-                        ->openUrlInNewTab(),
                     Action::make('printReceiptFull')
                         ->label('Recibo completo')
                         ->icon('heroicon-o-document-duplicate')
@@ -220,12 +191,41 @@ class RegistrationsRelationManager extends RelationManager
                             'type' => 'member',
                         ]))
                         ->openUrlInNewTab(),
+                    Action::make('printRefundReceipt')
+                        ->label('Nota de devolución')
+                        ->icon('heroicon-o-arrow-uturn-left')
+                        ->color('warning')
+                        ->visible(fn (Registration $record): bool => $record->canPrintRefundReceipt())
+                        ->url(fn (Registration $record): string => route('registrations.receipt.show', [
+                            'registration' => $record->id,
+                            'type' => 'refund',
+                        ]))
+                        ->openUrlInNewTab(),
+                    Action::make('printRefundReceiptAssociation')
+                        ->label('Nota de asociación')
+                        ->icon('heroicon-o-building-office-2')
+                        ->color('warning')
+                        ->visible(fn (Registration $record): bool => $record->canPrintRefundReceipt())
+                        ->url(fn (Registration $record): string => route('registrations.receipt.show', [
+                            'registration' => $record->id,
+                            'type' => 'refund_association',
+                        ]))
+                        ->openUrlInNewTab(),
+                    Action::make('printRefundReceiptParticipant')
+                        ->label('Nota de participante')
+                        ->icon('heroicon-o-user')
+                        ->color('warning')
+                        ->visible(fn (Registration $record): bool => $record->canPrintRefundReceipt())
+                        ->url(fn (Registration $record): string => route('registrations.receipt.show', [
+                            'registration' => $record->id,
+                            'type' => 'refund_member',
+                        ]))
+                        ->openUrlInNewTab(),
                 ])
                     ->label('Imprimir')
                     ->icon('heroicon-o-printer')
                     ->color('gray')
                     ->button(),
-                ViewAction::make(),
                 EditAction::make(),
             ]);
     }

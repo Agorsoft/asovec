@@ -143,6 +143,8 @@ class RegistrationsTable
             ])
             ->recordActions([
                 ActionGroup::make([
+                    ViewAction::make()
+                        ->label('Ver'),
                     Action::make('confirm')
                         ->label('Confirmar')
                         ->icon('heroicon-o-check-circle')
@@ -182,6 +184,48 @@ class RegistrationsTable
                                 ])
                                 ->send();
                         }),
+                    Action::make('printReceiptFull')
+                        ->label('Recibo completo')
+                        ->icon('heroicon-o-document-duplicate')
+                        ->color('gray')
+                        ->visible(fn (Registration $record): bool => $record->canPrintReceipt())
+                        ->url(fn (Registration $record) => route('registrations.receipt.show', [
+                            'registration' => $record->id,
+                            'type' => 'full',
+                        ]))
+                        ->openUrlInNewTab(),
+                    Action::make('printReceiptAssociation')
+                        ->label('Recibo de asociación')
+                        ->icon('heroicon-o-building-office-2')
+                        ->color('gray')
+                        ->visible(fn (Registration $record): bool => $record->canPrintReceipt())
+                        ->url(fn (Registration $record) => route('registrations.receipt.show', [
+                            'registration' => $record->id,
+                            'type' => 'association',
+                        ]))
+                        ->openUrlInNewTab(),
+                    Action::make('printReceiptMember')
+                        ->label('Recibo de participante')
+                        ->icon('heroicon-o-user')
+                        ->color('gray')
+                        ->visible(fn (Registration $record): bool => $record->canPrintReceipt())
+                        ->url(fn (Registration $record) => route('registrations.receipt.show', [
+                            'registration' => $record->id,
+                            'type' => 'member',
+                        ]))
+                        ->openUrlInNewTab(),
+                    Action::make('printRefundReceipt')
+                        ->label('Nota de devolución')
+                        ->icon('heroicon-o-arrow-uturn-left')
+                        ->color('warning')
+                        ->visible(fn (Registration $record): bool => $record->canPrintRefundReceipt())
+                        ->url(fn (Registration $record) => route('registrations.receipt.show', [
+                            'registration' => $record->id,
+                            'type' => 'refund',
+                        ]))
+                        ->openUrlInNewTab(),
+                    EditAction::make()
+                        ->label('Editar'),
                     Action::make('cancel')
                         ->label('Cancelar')
                         ->icon('heroicon-o-x-circle')
@@ -210,54 +254,6 @@ class RegistrationsTable
 
                             $notification->send();
                         }),
-                    ViewAction::make()
-                        ->label('Ver'),
-                    EditAction::make()
-                        ->label('Editar'),
-                    Action::make('separator')
-                        ->label('—')
-                        ->disabled()
-                        ->color('gray'),
-                    Action::make('printRefundReceipt')
-                        ->label('Nota de devolución')
-                        ->icon('heroicon-o-arrow-uturn-left')
-                        ->color('warning')
-                        ->visible(fn (Registration $record): bool => $record->canPrintRefundReceipt())
-                        ->url(fn (Registration $record) => route('registrations.receipt.show', [
-                            'registration' => $record->id,
-                            'type' => 'refund',
-                        ]))
-                        ->openUrlInNewTab(),
-                    Action::make('printReceiptFull')
-                        ->label('Recibo completo')
-                        ->icon('heroicon-o-document-duplicate')
-                        ->color('gray')
-                        ->visible(fn (Registration $record): bool => $record->canPrintReceipt())
-                        ->url(fn (Registration $record) => route('registrations.receipt.show', [
-                            'registration' => $record->id,
-                            'type' => 'full',
-                        ]))
-                        ->openUrlInNewTab(),
-                    Action::make('printReceiptAssociation')
-                        ->label('Recibo de asociación')
-                        ->icon('heroicon-o-building-office-2')
-                        ->color('gray')
-                        ->visible(fn (Registration $record): bool => $record->canPrintReceipt())
-                        ->url(fn (Registration $record) => route('registrations.receipt.show', [
-                            'registration' => $record->id,
-                            'type' => 'association',
-                        ]))
-                        ->openUrlInNewTab(),
-                    Action::make('printReceiptMember')
-                        ->label('Recibo de socio')
-                        ->icon('heroicon-o-user')
-                        ->color('gray')
-                        ->visible(fn (Registration $record): bool => $record->canPrintReceipt())
-                        ->url(fn (Registration $record) => route('registrations.receipt.show', [
-                            'registration' => $record->id,
-                            'type' => 'member',
-                        ]))
-                        ->openUrlInNewTab(),
                 ]),
             ])
             ->toolbarActions([])

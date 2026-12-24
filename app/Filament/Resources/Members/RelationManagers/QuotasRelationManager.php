@@ -149,82 +149,7 @@ class QuotasRelationManager extends RelationManager
                 CreateAction::make(),
             ])
             ->recordActions([
-                ActionGroup::make([
-                    Action::make('printRefundReceipt')
-                        ->label('Nota de devolución')
-                        ->icon('heroicon-o-document-duplicate')
-                        ->color('warning')
-                        ->visible(fn (Quota $record): bool => $record->canPrintRefundReceipt())
-                        ->url(fn (Quota $record): string => route('quotas.receipt.show', [
-                            'quota' => $record->id,
-                            'type' => 'refund',
-                        ]))
-                        ->openUrlInNewTab(),
-                    Action::make('printRefundReceiptAssociation')
-                        ->label('Nota de asociación')
-                        ->icon('heroicon-o-building-office-2')
-                        ->color('warning')
-                        ->visible(fn (Quota $record): bool => $record->canPrintReceipt())
-                        ->url(fn (Quota $record): string => route('quotas.receipt.show', [
-                            'quota' => $record->id,
-                            'type' => 'refund_association',
-                        ]))
-                        ->openUrlInNewTab(),
-                    Action::make('printRefundReceiptMember')
-                        ->label('Nota de socio')
-                        ->icon('heroicon-o-user')
-                        ->color('warning')
-                        ->visible(fn (Quota $record): bool => $record->canPrintReceipt())
-                        ->url(fn (Quota $record): string => route('quotas.receipt.show', [
-                            'quota' => $record->id,
-                            'type' => 'refund_member',
-                        ]))
-                        ->openUrlInNewTab(),
-                    Action::make('printReceiptFull')
-                        ->label('Recibo completo')
-                        ->icon('heroicon-o-document-duplicate')
-                        ->color('gray')
-                        ->visible(fn (Quota $record): bool => $record->canPrintReceipt())
-                        ->url(fn (Quota $record): string => route('quotas.receipt.show', [
-                            'quota' => $record->id,
-                            'type' => 'full',
-                        ]))
-                        ->openUrlInNewTab(),
-                    Action::make('printReceiptAssociation')
-                        ->label('Recibo de asociación')
-                        ->icon('heroicon-o-building-office-2')
-                        ->color('gray')
-                        ->visible(fn (Quota $record): bool => ! in_array($record->status, [QuotaStatus::Cancelada, QuotaStatus::Pendiente], true))
-                        ->url(fn (Quota $record): string => route('quotas.receipt.show', [
-                            'quota' => $record->id,
-                            'type' => 'association',
-                        ]))
-                        ->openUrlInNewTab(),
-                    Action::make('printReceiptMember')
-                        ->label('Recibo de socio')
-                        ->icon('heroicon-o-user')
-                        ->color('gray')
-                        ->visible(fn (Quota $record): bool => ! in_array($record->status, [QuotaStatus::Cancelada, QuotaStatus::Pendiente], true))
-                        ->url(fn (Quota $record): string => route('quotas.receipt.show', [
-                            'quota' => $record->id,
-                            'type' => 'member',
-                        ]))
-                        ->openUrlInNewTab(),
-                    Action::make('printPendingNotice')
-                        ->label('Aviso de cuota')
-                        ->icon('heroicon-o-bell-alert')
-                        ->color('warning')
-                        ->visible(fn (Quota $record): bool => $record->canPrintPendingNotice())
-                        ->url(fn (Quota $record): string => route('quotas.receipt.show', [
-                            'quota' => $record->id,
-                            'type' => 'pending_notice',
-                        ]))
-                        ->openUrlInNewTab(),
-                ])
-                    ->label('Imprimir')
-                    ->icon('heroicon-o-printer')
-                    ->color('gray')
-                    ->button(),
+                ViewAction::make(),
                 Action::make('sendEmail')
                     ->label('Enviar')
                     ->icon('heroicon-o-envelope')
@@ -296,7 +221,82 @@ class QuotasRelationManager extends RelationManager
                             ->body('Se ha enviado el email a '.$memberEmail)
                             ->send();
                     }),
-                ViewAction::make(),
+                ActionGroup::make([
+                    Action::make('printReceiptFull')
+                        ->label('Recibo completo')
+                        ->icon('heroicon-o-document-duplicate')
+                        ->color('gray')
+                        ->visible(fn (Quota $record): bool => $record->canPrintReceipt())
+                        ->url(fn (Quota $record): string => route('quotas.receipt.show', [
+                            'quota' => $record->id,
+                            'type' => 'full',
+                        ]))
+                        ->openUrlInNewTab(),
+                    Action::make('printReceiptAssociation')
+                        ->label('Recibo de asociación')
+                        ->icon('heroicon-o-building-office-2')
+                        ->color('gray')
+                        ->visible(fn (Quota $record): bool => ! in_array($record->status, [QuotaStatus::Cancelada, QuotaStatus::Pendiente], true))
+                        ->url(fn (Quota $record): string => route('quotas.receipt.show', [
+                            'quota' => $record->id,
+                            'type' => 'association',
+                        ]))
+                        ->openUrlInNewTab(),
+                    Action::make('printReceiptMember')
+                        ->label('Recibo de socio')
+                        ->icon('heroicon-o-user')
+                        ->color('gray')
+                        ->visible(fn (Quota $record): bool => ! in_array($record->status, [QuotaStatus::Cancelada, QuotaStatus::Pendiente], true))
+                        ->url(fn (Quota $record): string => route('quotas.receipt.show', [
+                            'quota' => $record->id,
+                            'type' => 'member',
+                        ]))
+                        ->openUrlInNewTab(),
+                    Action::make('printRefundReceipt')
+                        ->label('Nota de devolución')
+                        ->icon('heroicon-o-arrow-uturn-left')
+                        ->color('warning')
+                        ->visible(fn (Quota $record): bool => $record->canPrintRefundReceipt())
+                        ->url(fn (Quota $record): string => route('quotas.receipt.show', [
+                            'quota' => $record->id,
+                            'type' => 'refund',
+                        ]))
+                        ->openUrlInNewTab(),
+                    Action::make('printRefundReceiptAssociation')
+                        ->label('Nota de asociación')
+                        ->icon('heroicon-o-building-office-2')
+                        ->color('warning')
+                        ->visible(fn (Quota $record): bool => $record->canPrintReceipt())
+                        ->url(fn (Quota $record): string => route('quotas.receipt.show', [
+                            'quota' => $record->id,
+                            'type' => 'refund_association',
+                        ]))
+                        ->openUrlInNewTab(),
+                    Action::make('printRefundReceiptMember')
+                        ->label('Nota de socio')
+                        ->icon('heroicon-o-user')
+                        ->color('warning')
+                        ->visible(fn (Quota $record): bool => $record->canPrintReceipt())
+                        ->url(fn (Quota $record): string => route('quotas.receipt.show', [
+                            'quota' => $record->id,
+                            'type' => 'refund_member',
+                        ]))
+                        ->openUrlInNewTab(),
+                    Action::make('printPendingNotice')
+                        ->label('Aviso de cuota')
+                        ->icon('heroicon-o-bell-alert')
+                        ->color('warning')
+                        ->visible(fn (Quota $record): bool => $record->canPrintPendingNotice())
+                        ->url(fn (Quota $record): string => route('quotas.receipt.show', [
+                            'quota' => $record->id,
+                            'type' => 'pending_notice',
+                        ]))
+                        ->openUrlInNewTab(),
+                ])
+                    ->label('Imprimir')
+                    ->icon('heroicon-o-printer')
+                    ->color('gray')
+                    ->button(),
                 EditAction::make(),
             ]);
     }

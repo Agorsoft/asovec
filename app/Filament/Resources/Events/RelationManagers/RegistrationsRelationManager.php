@@ -141,6 +141,7 @@ class RegistrationsRelationManager extends RelationManager
                 Action::make('exportFilteredRegistrations')
                     ->label('Exportar listado filtrado')
                     ->icon('heroicon-o-arrow-down-tray')
+                    ->color('gray')
                     ->visible(fn (): bool => User::current()?->hasPermission('registrations.view') ?? false)
                     ->action(function () {
                         abort_unless(User::current()?->hasPermission('registrations.view'), 403);

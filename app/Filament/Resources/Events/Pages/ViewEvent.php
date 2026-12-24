@@ -28,6 +28,23 @@ class ViewEvent extends ViewRecord
                 ->icon('heroicon-o-arrow-left')
                 ->url(fn () => EventResource::getUrl('index'))
                 ->color('gray'),
+            Action::make('exportEventRegistrations')
+                ->label('Exportar inscripciones activas')
+                ->icon('heroicon-o-arrow-down-tray')
+                ->color('gray')
+                ->visible(fn (): bool => User::current()?->hasPermission('registrations.view') ?? false)
+                ->action(function (): StreamedResponse {
+                    abort_unless(User::current()?->hasPermission('registrations.view'), 403);
+
+                    $event = $this->record;
+
+                    $registrations = $event->registrations()
+                        ->where('status', '!=', RegistrationStatus::Cancelada->value)
+                        ->with(['member', 'sponsorMember'])
+                        ->orderBy('registration_sequence')->get();
+
+                    return EventRegistrationCsv::download($event, $registrations);
+                }),
             EditAction::make()
                 ->label('Editar'),
             Action::make('cancelEvent')
@@ -84,22 +101,6 @@ class ViewEvent extends ViewRecord
                     $this->redirect(EventResource::getUrl('view', [
                         'record' => $event,
                     ]));
-                }),
-            Action::make('exportEventRegistrations')
-                ->label('Exportar inscripciones activas')
-                ->icon('heroicon-o-arrow-down-tray')
-                ->visible(fn (): bool => User::current()?->hasPermission('registrations.view') ?? false)
-                ->action(function (): StreamedResponse {
-                    abort_unless(User::current()?->hasPermission('registrations.view'), 403);
-
-                    $event = $this->record;
-
-                    $registrations = $event->registrations()
-                        ->where('status', '!=', RegistrationStatus::Cancelada->value)
-                        ->with(['member', 'sponsorMember'])
-                        ->orderBy('registration_sequence')->get();
-
-                    return EventRegistrationCsv::download($event, $registrations);
                 }),
         ];
     }
