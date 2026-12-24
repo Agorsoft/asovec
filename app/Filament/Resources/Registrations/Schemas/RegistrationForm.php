@@ -9,6 +9,7 @@ use App\Enums\MemberStatus;
 use App\Enums\MemberType;
 use App\Enums\RegistrationStatus;
 use App\Enums\RegistrationType;
+use App\Filament\Resources\Registrations\Pages\CreateRegistration;
 use App\Models\Association;
 use App\Models\Event;
 use App\Models\Member;
@@ -27,6 +28,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
+use Livewire\Component;
 
 class RegistrationForm
 {
@@ -90,7 +92,9 @@ class RegistrationForm
                             ->preload()
                             ->required()
                             ->live()
-                            ->disabled(fn (?Registration $record): bool => $record !== null)
+                            ->disabled(fn (?Registration $record, Component $livewire): bool => $record !== null
+                                || ($livewire instanceof CreateRegistration && $livewire->sourceEventId !== null))
+                            ->dehydrated(fn (?Registration $record): bool => $record === null)
                             ->afterStateUpdated(function (Get $get, Set $set): void {
                                 if (DirectSaleForm::isSale($get) && self::currentType($get) === RegistrationType::Acompanante) {
                                     $set('registration_type', null);

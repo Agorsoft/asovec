@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Events\RelationManagers;
 use App\Enums\EventType;
 use App\Enums\RegistrationStatus;
 use App\Enums\RegistrationType;
+use App\Filament\Resources\Events\EventResource;
 use App\Filament\Resources\Registrations\RegistrationResource;
 use App\Models\Member;
 use App\Models\Registration;
@@ -129,6 +130,14 @@ class RegistrationsRelationManager extends RelationManager
         return $table
             ->recordTitleAttribute('registration_number')
             ->headerActions([
+                Action::make('addRegistration')
+                    ->label('Añadir inscripción')
+                    ->icon('heroicon-o-plus')
+                    ->visible(fn (): bool => RegistrationResource::canCreate()
+                        && RegistrationResource::canViewAny()
+                        && EventResource::canView($this->getOwnerRecord())
+                        && $this->getOwnerRecord()->canAcceptRegistrations())
+                    ->url(fn (): string => RegistrationResource::getUrl('create', ['from_event' => $this->getOwnerRecord()->getKey()])),
                 Action::make('exportFilteredRegistrations')
                     ->label('Exportar listado filtrado')
                     ->icon('heroicon-o-arrow-down-tray')
