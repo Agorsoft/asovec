@@ -88,6 +88,7 @@ class WhatsAppCenterPage extends Page
         return [
             'candidates' => $query->forPage(min($this->resultPage, $pages), WhatsAppCenter::PAGE_SIZE)->get($columns),
             'total' => $total,
+            'templateOptions' => WhatsAppCenter::templateOptions(User::current()),
             'pages' => $pages,
             'queue' => Member::query()->whereKey(array_keys($this->selected))->orderBy('last_name')->orderBy('first_name')->get($columns)->keyBy('id'),
             'canFilterQuotas' => WhatsAppCenter::canFilterQuotas(User::current()),
@@ -181,13 +182,13 @@ class WhatsAppCenterPage extends Page
     public function loadTemplate(): void
     {
         $this->query();
-        $template = WhatsAppCenter::templates()[$this->template] ?? null;
+        $message = WhatsAppCenter::templateMessage(User::current(), $this->template);
 
-        if ($template === null) {
-            throw ValidationException::withMessages(['draft' => 'Selecciona una plantilla válida.']);
+        if ($message === null) {
+            throw ValidationException::withMessages(['draft' => 'Selecciona una plantilla activa y válida.']);
         }
 
-        $this->draft = $template['message'];
+        $this->draft = $message;
         $this->closeReview();
         $this->resetErrorBag('draft');
     }

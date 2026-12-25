@@ -67,6 +67,11 @@ enum UserType: string
             'Comunicaciones' => [
                 'communications.whatsapp' => 'WhatsApp',
             ],
+            'Plantillas WhatsApp' => [
+                'whatsapp_templates.view' => 'Ver',
+                'whatsapp_templates.create' => 'Crear y duplicar',
+                'whatsapp_templates.edit' => 'Editar y archivar',
+            ],
             'Plantillas Emails' => [
                 'email_templates.view' => 'Ver',
                 'email_templates.create' => 'Crear',

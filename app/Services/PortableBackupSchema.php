@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\DB;
 final class PortableBackupSchema
 {
     // Parents precede children. The one nullable self-reference is filled in a second pass.
-    public const TABLES = ['users', 'associations', 'members', 'quota_types', 'events', 'quotas', 'registrations', 'transactions', 'notifications', 'imports', 'exports', 'failed_import_rows', 'label_templates', 'document_templates', 'document_generations', 'email_templates'];
+    public const TABLES = ['users', 'associations', 'members', 'quota_types', 'events', 'quotas', 'registrations', 'transactions', 'notifications', 'imports', 'exports', 'failed_import_rows', 'label_templates', 'document_templates', 'document_generations', 'email_templates', 'whatsapp_templates'];
 
     public const RUNTIME = [
         'sessions',
@@ -49,6 +49,7 @@ final class PortableBackupSchema
         'sessions' => 'id ip_address last_activity payload user_agent user_id',
         'transactions' => 'amount category_id created_at date description id notes parent_transaction_id payment_method receipt_number reference_id reference_type source_type type updated_at',
         'users' => 'created_at email email_verified_at id is_admin name password remember_token two_factor_confirmed_at two_factor_recovery_codes two_factor_secret updated_at user_type',
+        'whatsapp_templates' => 'created_at id is_active message name updated_at',
     ];
 
     private const EXPECTED_FUNCTIONAL_INDEXES = [

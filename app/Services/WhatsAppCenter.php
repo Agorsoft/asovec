@@ -11,6 +11,7 @@ use App\Models\Association;
 use App\Models\Event;
 use App\Models\Member;
 use App\Models\User;
+use App\Models\WhatsAppTemplate;
 use Illuminate\Database\Eloquent\Builder;
 
 final class WhatsAppCenter
@@ -143,10 +144,48 @@ final class WhatsAppCenter
         ];
     }
 
+    /** The communication permission allows using active templates, not managing them. */
+    public static function templateOptions(?User $user): array
+    {
+        if (! WhatsAppCommunication::canAccess($user)) {
+            return [];
+        }
+
+        $options = [];
+
+        foreach (self::templates() as $key => $template) {
+            $options[$key] = 'Ejemplo · '.$template['label'];
+        }
+
+        foreach (WhatsAppTemplate::query()->where('is_active', true)->orderBy('name')->orderBy('id')->get(['id', 'name']) as $template) {
+            $options['saved:'.$template->id] = $template->name;
+        }
+
+        return $options;
+    }
+
+    public static function templateMessage(?User $user, mixed $key): ?string
+    {
+        if (! WhatsAppCommunication::canAccess($user) || ! is_string($key)) {
+            return null;
+        }
+
+        if (isset(self::templates()[$key])) {
+            return self::templates()[$key]['message'];
+        }
+
+        if (preg_match('/\Asaved:([1-9][0-9]{0,17})\z/', $key, $matches) !== 1) {
+            return null;
+        }
+
+        $message = WhatsAppTemplate::query()->where('is_active', true)->whereKey($matches[1])->value('message');
+
+        return WhatsAppCommunication::templateError($message) === null ? $message : null;
+    }
+
     public static function personalize(Member $member, mixed $draft): ?string
     {
-        if (WhatsAppCommunication::messageError($draft) !== null
-            || preg_match('/[{}]/u', str_replace(['{nombre}', '{nombre_completo}', '{asociacion}'], '', $draft)) !== 0) {
+        if (WhatsAppCommunication::templateError($draft) !== null) {
             return null;
         }
 

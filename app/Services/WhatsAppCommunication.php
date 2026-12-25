@@ -90,6 +90,19 @@ final class WhatsAppCommunication
         return null;
     }
 
+    public static function templateError(mixed $message): ?string
+    {
+        if ($error = self::messageError($message)) {
+            return $error;
+        }
+
+        if (preg_match('/[{}]/u', str_replace(['{nombre}', '{nombre_completo}', '{asociacion}'], '', $message)) !== 0) {
+            return 'Utiliza únicamente las variables {nombre}, {nombre_completo} y {asociacion}.';
+        }
+
+        return null;
+    }
+
     public static function prepareLink(?User $user, Member $record, mixed $previewPhone, mixed $message): ?string
     {
         if (! self::canAccess($user) || ! is_string($previewPhone) || self::messageError($message) !== null) {

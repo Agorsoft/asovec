@@ -128,11 +128,11 @@
         <x-slot name="heading">2. Preparar el mensaje común</x-slot>
         <div style="display:flex;gap:.75rem;align-items:flex-end;flex-wrap:wrap">
             <label style="flex:1;min-width:12rem">
-                <span>Plantilla de ejemplo</span>
+                <span>Plantilla de mensaje</span>
                 <x-filament::input.wrapper>
                     <x-filament::input.select wire:model="template">
-                        @foreach (\App\Services\WhatsAppCenter::templates() as $key => $item)
-                            <option value="{{ $key }}">{{ $item['label'] }}</option>
+                        @foreach ($templateOptions as $key => $label)
+                            <option value="{{ $key }}">{{ $label }}</option>
                         @endforeach
                     </x-filament::input.select>
                 </x-filament::input.wrapper>
