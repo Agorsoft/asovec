@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Members\Tables;
 
 use App\Enums\MemberStatus;
 use App\Enums\QuotaStatus;
+use App\Filament\Resources\Members\Actions\WhatsAppMemberAction;
 use App\Filament\Resources\Members\MemberResource;
 use App\Models\Member;
 use App\Models\Quota;
@@ -204,6 +205,7 @@ class MembersTable
                             'record' => $record,
                         ])
                         ),
+                    WhatsAppMemberAction::make(),
                     EditAction::make()
                         ->url(fn (?Member $record): string => $record
                             ? ($record->isNoSocio()

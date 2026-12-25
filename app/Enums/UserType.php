@@ -64,6 +64,9 @@ enum UserType: string
                 'documents.create' => 'Crear',
                 'documents.edit' => 'Editar',
             ],
+            'Comunicaciones' => [
+                'communications.whatsapp' => 'WhatsApp',
+            ],
             'Plantillas Emails' => [
                 'email_templates.view' => 'Ver',
                 'email_templates.create' => 'Crear',

@@ -179,7 +179,7 @@ test('los menús de registros conservan sus acciones en el orden común', functi
 
     expect(visualFlatActionOrder($component->getTable()->getRecordActions()))->toBe($expected);
 })->with([
-    'socios' => [ListMembers::class, ['view', 'pasarASocio', 'edit']],
+    'socios' => [ListMembers::class, ['view', 'pasarASocio', 'sendWhatsApp', 'edit']],
     'cuotas' => [ListQuotas::class, [
         'view', 'markAsPaid', 'sendEmail', 'printReceiptFull', 'printReceiptAssociation', 'printReceiptMember',
         'printRefundReceipt', 'printPendingNotice', 'edit', 'cancel',

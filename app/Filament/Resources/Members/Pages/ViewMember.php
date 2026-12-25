@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Members\Pages;
 
+use App\Filament\Resources\Members\Actions\WhatsAppMemberAction;
 use App\Filament\Resources\Members\MemberResource;
 use App\Support\MemberPhoto;
 use Filament\Actions\Action;
@@ -20,6 +21,8 @@ class ViewMember extends ViewRecord
                 ->icon('heroicon-o-arrow-left')
                 ->url(fn () => MemberResource::getUrl('index'))
                 ->color('gray'),
+            WhatsAppMemberAction::make()
+                ->record(fn () => $this->getRecord()),
             Action::make('downloadPhoto')
                 ->label('Descargar foto')
                 ->icon('heroicon-o-arrow-down-tray')

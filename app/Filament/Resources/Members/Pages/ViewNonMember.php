@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Members\Pages;
 
+use App\Filament\Resources\Members\Actions\WhatsAppMemberAction;
 use App\Filament\Resources\Members\MemberResource;
 use App\Filament\Resources\Members\Schemas\NonMemberInfolist;
 use Filament\Actions\Action;
@@ -42,6 +43,8 @@ class ViewNonMember extends ViewRecord
                     'record' => $this->record,
                 ])
                 ),
+            WhatsAppMemberAction::make()
+                ->record(fn () => $this->getRecord()),
             Action::make('edit')
                 ->label('Editar')
                 ->icon('heroicon-o-pencil-square')
