@@ -19,6 +19,7 @@ use App\Models\Quota;
 use App\Models\QuotaType;
 use App\Models\Transaction;
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
@@ -50,7 +51,11 @@ test('se puede crear un tipo de cuota desde el CRUD', function () {
         ->and((float) $quotaType->default_amount)->toBe(60.0);
 });
 
-test('se puede crear una cuota desde el CRUD', function () {
+test('se puede crear una cuota desde el CRUD', function (string $timezone, string $expectedDueDate) {
+    config(['app.association_timezone' => $timezone]);
+
+    $this->travelTo(Carbon::parse('2026-12-24 23:30:00', 'UTC'));
+
     $this->actingAs(User::factory()->create(['is_admin' => true]));
 
     $member = Member::query()->create([
@@ -88,9 +93,12 @@ test('se puede crear una cuota desde el CRUD', function () {
         ->and($quota->member_id)->toBe($member->id)
         ->and($quota->quota_type_id)->toBe($quotaType->id)
         ->and($quota->status)->toEqual(QuotaStatus::Pendiente)
-        ->and($quota->due_date?->toDateString())->toBe(now()->addDays(5)->toDateString())
+        ->and($quota->due_date?->toDateString())->toBe($expectedDueDate)
         ->and((float) $quota->amount)->toBe(25.0);
-});
+})->with([
+    'UTC' => ['UTC', '2026-12-29'],
+    'Madrid despues de medianoche' => ['Europe/Madrid', '2026-12-30'],
+]);
 
 test('las opciones de estado cambian entre crear y editar cuota', function () {
     expect(QuotaForm::statusOptions('create'))->toBe([
