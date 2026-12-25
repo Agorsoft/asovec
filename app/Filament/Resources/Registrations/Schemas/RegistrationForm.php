@@ -9,6 +9,7 @@ use App\Enums\MemberStatus;
 use App\Enums\MemberType;
 use App\Enums\RegistrationStatus;
 use App\Enums\RegistrationType;
+use App\Filament\Resources\Registrations\Pages\CreateRegistration;
 use App\Models\Association;
 use App\Models\Event;
 use App\Models\Member;
@@ -27,6 +28,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
+use Livewire\Component;
 
 class RegistrationForm
 {
@@ -90,10 +92,19 @@ class RegistrationForm
                             ->preload()
                             ->required()
                             ->live()
-                            ->disabled(fn (?Registration $record): bool => $record !== null)
+                            ->disabled(fn (?Registration $record, Component $livewire): bool => $record !== null
+                                || ($livewire instanceof CreateRegistration && $livewire->sourceEventId !== null))
+                            ->dehydrated(fn (?Registration $record): bool => $record === null)
                             ->afterStateUpdated(function (Get $get, Set $set): void {
                                 if (DirectSaleForm::isSale($get) && self::currentType($get) === RegistrationType::Acompanante) {
                                     $set('registration_type', null);
+                                }
+                                if (self::currentEvent($get)?->event_type !== EventType::Evento) {
+                                    if ($get('is_invitation')) {
+                                        $set('payment_method', Association::defaultPaymentMethod());
+                                    }
+                                    $set('is_invitation', false);
+                                    $set('invitation_reason', null);
                                 }
                                 DirectSaleForm::reset($get, $set);
                                 self::syncEventContext($get, $set);
@@ -170,6 +181,39 @@ class RegistrationForm
                             ->dehydrated(false)
                             ->prefix('EUR')
                             ->columnSpan(3),
+                        Checkbox::make('is_invitation')
+                            ->label('Inscripción gratuita (invitación)')
+                            ->helperText('No genera cobro ni movimiento contable. Conserva la tarifa original.')
+                            ->default(false)
+                            ->live()
+                            ->visible(fn (Get $get, ?Registration $record): bool => $record?->is_invitation || ($record === null && self::currentEvent($get)?->event_type === EventType::Evento))
+                            ->disabled(fn (?Registration $record): bool => $record !== null)
+                            ->dehydrated(fn (?Registration $record): bool => $record === null)
+                            ->afterStateUpdated(function (mixed $state, Get $get, Set $set): void {
+                                if ($state) {
+                                    $set('payment_method', null);
+                                    $set('paid_at', null);
+                                } else {
+                                    $set('invitation_reason', null);
+                                    $set('payment_method', Association::defaultPaymentMethod());
+                                }
+                                self::syncTotalAmount($get, $set);
+                            })
+                            ->columnSpanFull(),
+                        TextEntry::make('invitation_amount')
+                            ->label('Importe bonificado por invitación')
+                            ->state(fn (Get $get, ?Registration $record): string => $record ? $record->invitation_amount : number_format((float) $get('amount') + (float) $get('surcharge_amount') - (float) $get('discount_amount'), 2, '.', ''))
+                            ->money('EUR')
+                            ->visible(fn (Get $get): bool => (bool) $get('is_invitation'))
+                            ->columnSpan(3),
+                        Textarea::make('invitation_reason')
+                            ->label('Motivo de la invitación (opcional)')
+                            ->maxLength(500)
+                            ->rows(2)
+                            ->visible(fn (Get $get): bool => (bool) $get('is_invitation'))
+                            ->disabled(fn (?Registration $record): bool => $record !== null)
+                            ->dehydrated(fn (?Registration $record): bool => $record === null)
+                            ->columnSpan(6),
                     ])
                     ->columnSpan(1)
                     ->columns(9),
@@ -295,13 +339,15 @@ class RegistrationForm
                             ->columnSpan(1),
                         Select::make('payment_method')
                             ->label('Método de pago')
+                            ->visible(fn (Get $get): bool => ! $get('is_invitation'))
                             ->disabled(fn (?Registration $record): bool => self::isClosed($record))
                             ->options(fn (): array => Association::paymentMethodOptions())
                             ->default(fn (): ?string => Association::defaultPaymentMethod())
-                            ->required()
+                            ->required(fn (Get $get): bool => ! $get('is_invitation'))
                             ->columnSpan(1),
                         DatePicker::make('paid_at')
                             ->label('Fecha de pago')
+                            ->visible(fn (Get $get): bool => ! $get('is_invitation'))
                             ->disabled(fn (?Registration $record): bool => self::isClosed($record))
                             ->displayFormat('d/m/Y')
                             ->columnSpan(1),
@@ -388,7 +434,7 @@ class RegistrationForm
 
         $set(
             'total_amount',
-            number_format((float) $get('amount') + (float) $get('surcharge_amount') - (float) $get('discount_amount'), 2, '.', ''),
+            $get('is_invitation') ? '0.00' : number_format((float) $get('amount') + (float) $get('surcharge_amount') - (float) $get('discount_amount'), 2, '.', ''),
         );
     }
 

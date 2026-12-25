@@ -41,6 +41,10 @@ class RegistrationInfolist
                             ->label('Bonificación')
                             ->money('EUR')
                             ->columnSpan(2),
+                        TextEntry::make('invitation_amount')
+                            ->label('Gratuidad por invitación')
+                            ->money('EUR')
+                            ->visible(fn (Registration $record): bool => $record->is_invitation),
                         TextEntry::make('total_amount')
                             ->label('Importe total')
                             ->state(fn (Registration $record): string => $record->total_amount)
@@ -101,10 +105,11 @@ class RegistrationInfolist
                             ->columnSpan(1),
                         TextEntry::make('payment_method')
                             ->label('Método de pago')
+                            ->state(fn (Registration $record): ?string => $record->is_invitation ? 'Invitación (sin cobro)' : $record->payment_method)
                             ->placeholder('—')
                             ->columnSpan(1),
                         TextEntry::make('paid_at')
-                            ->label('Fecha de pago')
+                            ->label(fn (Registration $record): string => $record->is_invitation ? 'Fecha de confirmación' : 'Fecha de pago')
                             ->date('d/m/Y')
                             ->placeholder('—')
                             ->columnSpan(1),
@@ -118,6 +123,12 @@ class RegistrationInfolist
                         TextEntry::make('sale_companion_units')->label('Acompañante')->state(fn (Registration $record): int => $record->saleQuantities()['companion_quantity'] ?? 0),
                         TextEntry::make('sale_non_member_units')->label('No socio')->state(fn (Registration $record): int => $record->saleQuantities()['non_member_quantity'] ?? 0),
                     ])->columns(3)->columnSpanFull(),
+                Section::make('Invitación')
+                    ->visible(fn (Registration $record): bool => $record->is_invitation)
+                    ->schema([
+                        TextEntry::make('invitation_reason')->label('Motivo')->placeholder('—'),
+                        TextEntry::make('invitationAuthor.name')->label('Autorizada por')->placeholder('—'),
+                    ])->columns(2)->columnSpanFull(),
                 TextEntry::make('notes')
                     ->label('Notas')
                     ->placeholder('—')

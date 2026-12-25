@@ -12,6 +12,7 @@ use App\Models\Event;
 use App\Models\Member;
 use App\Models\Registration;
 use App\Models\User;
+use App\Models\WhatsAppTemplate;
 use App\Services\BackupSafetyException;
 use App\Services\DatabaseNativeConnection;
 use App\Services\ExternalSqlBackup;
@@ -278,6 +279,17 @@ function restoreMain(): void
         'is_admin' => true,
     ]);
 
+    WhatsAppTemplate::query()->create([
+        'name' => 'Aviso de prueba',
+        'message' => "Hola {nombre}.\nInformación de {asociacion}.",
+        'is_active' => true,
+    ]);
+    WhatsAppTemplate::query()->create([
+        'name' => 'Aviso archivado',
+        'message' => 'Hola {nombre_completo}.',
+        'is_active' => false,
+    ]);
+
     $member = Member::create([
         'first_name' => 'PERSONA',
         'last_name' => 'AUDITORIA',
@@ -317,6 +329,11 @@ function restoreMain(): void
         'name' => 'DESTINO ANTERIOR',
     ]);
 
+    DB::table('whatsapp_templates')->update([
+        'message' => 'TEXTO ANTERIOR',
+        'is_active' => false,
+    ]);
+
     restoreCheck(
         DB::table('event_code_locks')->count() === 1,
         'Falta el registro técnico inicial.'
@@ -337,7 +354,7 @@ function restoreMain(): void
         'Los datos restaurados no coinciden con el origen.'
     );
 
-    echo "PASS: restauración sobre datos existentes.\n";
+    echo "PASS: restauración sobre datos existentes, incluidas las plantillas WhatsApp activas y archivadas.\n";
 
     // 2 y 3. Verificar los dos desgloses.
     restoreAssertBreakdown('Ingreso');

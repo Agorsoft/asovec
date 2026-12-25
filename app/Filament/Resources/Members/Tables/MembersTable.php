@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Members\Tables;
 
 use App\Enums\MemberStatus;
 use App\Enums\QuotaStatus;
+use App\Filament\Resources\Members\Actions\WhatsAppMemberAction;
 use App\Filament\Resources\Members\MemberResource;
 use App\Models\Member;
 use App\Models\Quota;
@@ -30,6 +31,7 @@ class MembersTable
                 Action::make('exportMembers')
                     ->label('Exportar')
                     ->icon('heroicon-o-arrow-down-tray')
+                    ->color('gray')
                     ->schema([
                         CheckboxList::make('optional_columns')
                             ->label('Columnas opcionales')
@@ -191,13 +193,6 @@ class MembersTable
                                 : MemberResource::getUrl('view', ['record' => $record]))
                             : MemberResource::getUrl('index')
                         ),
-                    EditAction::make()
-                        ->url(fn (?Member $record): string => $record
-                            ? ($record->isNoSocio()
-                                ? MemberResource::getUrl('edit-non-member', ['record' => $record])
-                                : MemberResource::getUrl('edit', ['record' => $record]))
-                            : MemberResource::getUrl('index')
-                        ),
                     Action::make('pasarASocio')
                         ->label('Pasar a Socio')
                         ->icon('heroicon-o-arrow-up-circle')
@@ -210,6 +205,14 @@ class MembersTable
                             'record' => $record,
                         ])
                         ),
+                    WhatsAppMemberAction::make(),
+                    EditAction::make()
+                        ->url(fn (?Member $record): string => $record
+                            ? ($record->isNoSocio()
+                                ? MemberResource::getUrl('edit-non-member', ['record' => $record])
+                                : MemberResource::getUrl('edit', ['record' => $record]))
+                            : MemberResource::getUrl('index')
+                        ),
                 ]),
             ])
             ->toolbarActions([])
@@ -217,6 +220,7 @@ class MembersTable
                 BulkAction::make('exportSelected')
                     ->label('Exportar seleccionados')
                     ->icon('heroicon-o-arrow-down-tray')
+                    ->color('gray')
                     ->schema([
                         CheckboxList::make('optional_columns')
                             ->label('Columnas opcionales')

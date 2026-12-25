@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Quotas\Tables;
 use App\Enums\PaymentMethod;
 use App\Enums\PdfEngine;
 use App\Enums\QuotaStatus;
+use App\Filament\Actions\WhatsAppRecordAction;
 use App\Jobs\SendQuotaNoticesJob;
 use App\Mail\QuotaMemberReceiptMail;
 use App\Mail\QuotaPendingNoticeMail;
@@ -38,94 +39,6 @@ class QuotasTable
     {
         return $table
             ->headerActions([
-                Action::make('exportQuotas')
-                    ->label('Exportar')
-                    ->icon('heroicon-o-arrow-down-tray')
-                    ->schema([
-                        CheckboxList::make('optional_columns')
-                            ->label('Columnas opcionales')
-                            ->options([
-                                'due_date' => 'Vencimiento',
-                                'payment_method' => 'Método de pago',
-                                'quota_type_name' => 'Tipo de cuota',
-                                'receipt_number' => 'Nº recibo',
-                            ])
-                            ->columns(2),
-                    ])
-                    ->modalHeading('Exportar cuotas')
-                    ->modalSubmitActionLabel('Descargar CSV')
-                    ->action(function (array $data, $livewire): StreamedResponse {
-                        $selectedOptionalColumns = collect($data['optional_columns'] ?? [])
-                            ->filter(fn (mixed $column): bool => is_string($column) && filled($column))
-                            ->values()
-                            ->all();
-
-                        $headers = [
-                            'Nº socio',
-                            'Socio',
-                            'Desde',
-                            'Hasta',
-                            'Importe',
-                            'Estado',
-                            'Pago',
-                        ];
-
-                        foreach ($selectedOptionalColumns as $column) {
-                            $headers[] = match ($column) {
-                                'due_date' => 'Vencimiento',
-                                'payment_method' => 'Método de pago',
-                                'quota_type_name' => 'Tipo de cuota',
-                                'receipt_number' => 'Nº recibo',
-                                default => $column,
-                            };
-                        }
-
-                        $quotas = $livewire->getTableQueryForExport()
-                            ->with(['member', 'quotaType'])
-                            ->get();
-
-                        return response()->streamDownload(function () use ($headers, $quotas, $selectedOptionalColumns): void {
-                            $stream = fopen('php://output', 'w');
-
-                            if ($stream === false) {
-                                return;
-                            }
-
-                            // UTF-8 BOM for Excel compatibility with accents.
-                            fwrite($stream, "\xEF\xBB\xBF");
-
-                            fputcsv($stream, $headers, ';');
-
-                            /** @var Quota $quota */
-                            foreach ($quotas as $quota) {
-                                $row = [
-                                    $quota->member?->member_number,
-                                    trim((string) ($quota->member?->last_name.', '.$quota->member?->first_name)),
-                                    $quota->period_start?->format('d/m/Y'),
-                                    $quota->period_end?->format('d/m/Y'),
-                                    number_format((float) $quota->amount, 2, '.', ''),
-                                    $quota->status?->value,
-                                    $quota->paid_at?->format('d/m/Y'),
-                                ];
-
-                                foreach ($selectedOptionalColumns as $column) {
-                                    $row[] = match ($column) {
-                                        'due_date' => $quota->due_date?->format('d/m/Y'),
-                                        'payment_method' => $quota->payment_method,
-                                        'quota_type_name' => $quota->quotaType?->name,
-                                        'receipt_number' => $quota->receipt_number,
-                                        default => null,
-                                    };
-                                }
-
-                                fputcsv($stream, $row, ';');
-                            }
-
-                            fclose($stream);
-                        }, 'cuotas_export_'.now()->format('Ymd_His').'.csv', [
-                            'Content-Type' => 'text/csv; charset=utf-8',
-                        ]);
-                    }),
                 ActionGroup::make([
                     Action::make('sendPendingNotices')
                         ->label('Avisos: cuotas pendientes')
@@ -349,6 +262,95 @@ class QuotasTable
                     ->color('info')
                     ->button()
                     ->visible(fn (): bool => (bool) Association::query()->value('use_email')),
+                Action::make('exportQuotas')
+                    ->label('Exportar')
+                    ->icon('heroicon-o-arrow-down-tray')
+                    ->color('gray')
+                    ->schema([
+                        CheckboxList::make('optional_columns')
+                            ->label('Columnas opcionales')
+                            ->options([
+                                'due_date' => 'Vencimiento',
+                                'payment_method' => 'Método de pago',
+                                'quota_type_name' => 'Tipo de cuota',
+                                'receipt_number' => 'Nº recibo',
+                            ])
+                            ->columns(2),
+                    ])
+                    ->modalHeading('Exportar cuotas')
+                    ->modalSubmitActionLabel('Descargar CSV')
+                    ->action(function (array $data, $livewire): StreamedResponse {
+                        $selectedOptionalColumns = collect($data['optional_columns'] ?? [])
+                            ->filter(fn (mixed $column): bool => is_string($column) && filled($column))
+                            ->values()
+                            ->all();
+
+                        $headers = [
+                            'Nº socio',
+                            'Socio',
+                            'Desde',
+                            'Hasta',
+                            'Importe',
+                            'Estado',
+                            'Pago',
+                        ];
+
+                        foreach ($selectedOptionalColumns as $column) {
+                            $headers[] = match ($column) {
+                                'due_date' => 'Vencimiento',
+                                'payment_method' => 'Método de pago',
+                                'quota_type_name' => 'Tipo de cuota',
+                                'receipt_number' => 'Nº recibo',
+                                default => $column,
+                            };
+                        }
+
+                        $quotas = $livewire->getTableQueryForExport()
+                            ->with(['member', 'quotaType'])
+                            ->get();
+
+                        return response()->streamDownload(function () use ($headers, $quotas, $selectedOptionalColumns): void {
+                            $stream = fopen('php://output', 'w');
+
+                            if ($stream === false) {
+                                return;
+                            }
+
+                            // UTF-8 BOM for Excel compatibility with accents.
+                            fwrite($stream, "\xEF\xBB\xBF");
+
+                            fputcsv($stream, $headers, ';');
+
+                            /** @var Quota $quota */
+                            foreach ($quotas as $quota) {
+                                $row = [
+                                    $quota->member?->member_number,
+                                    trim((string) ($quota->member?->last_name.', '.$quota->member?->first_name)),
+                                    $quota->period_start?->format('d/m/Y'),
+                                    $quota->period_end?->format('d/m/Y'),
+                                    number_format((float) $quota->amount, 2, '.', ''),
+                                    $quota->status?->value,
+                                    $quota->paid_at?->format('d/m/Y'),
+                                ];
+
+                                foreach ($selectedOptionalColumns as $column) {
+                                    $row[] = match ($column) {
+                                        'due_date' => $quota->due_date?->format('d/m/Y'),
+                                        'payment_method' => $quota->payment_method,
+                                        'quota_type_name' => $quota->quotaType?->name,
+                                        'receipt_number' => $quota->receipt_number,
+                                        default => null,
+                                    };
+                                }
+
+                                fputcsv($stream, $row, ';');
+                            }
+
+                            fclose($stream);
+                        }, 'cuotas_export_'.now()->format('Ymd_His').'.csv', [
+                            'Content-Type' => 'text/csv; charset=utf-8',
+                        ]);
+                    }),
             ])
             ->columns([
                 TextColumn::make('member.member_number')
@@ -443,6 +445,8 @@ class QuotasTable
             ])
             ->recordActions([
                 ActionGroup::make([
+                    ViewAction::make()
+                        ->label('Ver'),
                     Action::make('markAsPaid')
                         ->label('Pagar')
                         ->icon('heroicon-o-check-circle')
@@ -498,92 +502,6 @@ class QuotasTable
                                 ])
                                 ->send();
                         }),
-                    Action::make('cancel')
-                        ->label('Cancelar')
-                        ->icon('heroicon-o-x-circle')
-                        ->color('danger')
-                        ->visible(fn (Quota $record): bool => $record->status !== QuotaStatus::Cancelada)
-                        ->requiresConfirmation()
-                        ->action(function (Quota $record): void {
-
-                            $record->update([
-                                'status' => QuotaStatus::Cancelada,
-                            ]);
-
-                            $notification = Notification::make()
-                                ->success()
-                                ->title('Cuota cancelada');
-
-                            if ($record->canPrintRefundReceipt()) {
-                                $notification->actions([
-                                    Action::make('printRefund')
-                                        ->label('Imprimir nota de devolución')
-                                        ->url(route('quotas.receipt.show', ['quota' => $record->id, 'type' => 'refund']))
-                                        ->openUrlInNewTab()
-                                        ->button(),
-                                ]);
-                            }
-
-                            $notification->send();
-                        }),
-                    ViewAction::make()
-                        ->label('Ver'),
-                    EditAction::make()
-                        ->label('Editar'),
-                    Action::make('separator')
-                        ->label('—')
-                        ->disabled()
-                        ->color('gray'),
-                    Action::make('printRefundReceipt')
-                        ->label('Nota de devolución')
-                        ->icon('heroicon-o-arrow-uturn-left')
-                        ->color('warning')
-                        ->visible(fn (Quota $record): bool => $record->canPrintRefundReceipt())
-                        ->url(fn (Quota $record) => route('quotas.receipt.show', [
-                            'quota' => $record->id,
-                            'type' => 'refund',
-                        ]))
-                        ->openUrlInNewTab(),
-                    Action::make('printReceiptFull')
-                        ->label('Recibo completo')
-                        ->icon('heroicon-o-document-duplicate')
-                        ->color('gray')
-                        ->visible(fn (Quota $record): bool => $record->canPrintReceipt())
-                        ->url(fn (Quota $record) => route('quotas.receipt.show', [
-                            'quota' => $record->id,
-                            'type' => 'full',
-                        ]))
-                        ->openUrlInNewTab(),
-                    Action::make('printReceiptAssociation')
-                        ->label('Recibo de asociación')
-                        ->icon('heroicon-o-building-office-2')
-                        ->color('gray')
-                        ->visible(fn (Quota $record): bool => $record->canPrintReceipt())
-                        ->url(fn (Quota $record) => route('quotas.receipt.show', [
-                            'quota' => $record->id,
-                            'type' => 'association',
-                        ]))
-                        ->openUrlInNewTab(),
-                    Action::make('printReceiptMember')
-                        ->label('Recibo de socio')
-                        ->icon('heroicon-o-user')
-                        ->color('gray')
-                        ->visible(fn (Quota $record): bool => $record->canPrintReceipt())
-                        ->url(fn (Quota $record) => route('quotas.receipt.show', [
-                            'quota' => $record->id,
-                            'type' => 'member',
-                        ]))
-                        ->openUrlInNewTab(),
-                    Action::make('printPendingNotice')
-                        ->label('Aviso de cuota')
-                        ->icon('heroicon-o-bell-alert')
-                        ->color('warning')
-                        ->visible(fn (Quota $record): bool => $record->canPrintPendingNotice())
-                        ->url(fn (Quota $record): string => route('quotas.receipt.show', [
-                            'quota' => $record->id,
-                            'type' => 'pending_notice',
-                        ]))
-                        ->openUrlInNewTab(),
                     Action::make('sendEmail')
                         ->label('Enviar')
                         ->icon('heroicon-o-envelope')
@@ -654,6 +572,87 @@ class QuotasTable
                                 ->title('Email enviado correctamente')
                                 ->body('Se ha enviado el email a '.$memberEmail)
                                 ->send();
+                        }),
+                    WhatsAppRecordAction::make(),
+                    Action::make('printReceiptFull')
+                        ->label('Recibo completo')
+                        ->icon('heroicon-o-document-duplicate')
+                        ->color('gray')
+                        ->visible(fn (Quota $record): bool => $record->canPrintReceipt())
+                        ->url(fn (Quota $record) => route('quotas.receipt.show', [
+                            'quota' => $record->id,
+                            'type' => 'full',
+                        ]))
+                        ->openUrlInNewTab(),
+                    Action::make('printReceiptAssociation')
+                        ->label('Recibo de asociación')
+                        ->icon('heroicon-o-building-office-2')
+                        ->color('gray')
+                        ->visible(fn (Quota $record): bool => $record->canPrintReceipt())
+                        ->url(fn (Quota $record) => route('quotas.receipt.show', [
+                            'quota' => $record->id,
+                            'type' => 'association',
+                        ]))
+                        ->openUrlInNewTab(),
+                    Action::make('printReceiptMember')
+                        ->label('Recibo de socio')
+                        ->icon('heroicon-o-user')
+                        ->color('gray')
+                        ->visible(fn (Quota $record): bool => $record->canPrintReceipt())
+                        ->url(fn (Quota $record) => route('quotas.receipt.show', [
+                            'quota' => $record->id,
+                            'type' => 'member',
+                        ]))
+                        ->openUrlInNewTab(),
+                    Action::make('printRefundReceipt')
+                        ->label('Nota de devolución')
+                        ->icon('heroicon-o-arrow-uturn-left')
+                        ->color('warning')
+                        ->visible(fn (Quota $record): bool => $record->canPrintRefundReceipt())
+                        ->url(fn (Quota $record) => route('quotas.receipt.show', [
+                            'quota' => $record->id,
+                            'type' => 'refund',
+                        ]))
+                        ->openUrlInNewTab(),
+                    Action::make('printPendingNotice')
+                        ->label('Aviso de cuota')
+                        ->icon('heroicon-o-bell-alert')
+                        ->color('warning')
+                        ->visible(fn (Quota $record): bool => $record->canPrintPendingNotice())
+                        ->url(fn (Quota $record): string => route('quotas.receipt.show', [
+                            'quota' => $record->id,
+                            'type' => 'pending_notice',
+                        ]))
+                        ->openUrlInNewTab(),
+                    EditAction::make()
+                        ->label('Editar'),
+                    Action::make('cancel')
+                        ->label('Cancelar')
+                        ->icon('heroicon-o-x-circle')
+                        ->color('danger')
+                        ->visible(fn (Quota $record): bool => $record->status !== QuotaStatus::Cancelada)
+                        ->requiresConfirmation()
+                        ->action(function (Quota $record): void {
+
+                            $record->update([
+                                'status' => QuotaStatus::Cancelada,
+                            ]);
+
+                            $notification = Notification::make()
+                                ->success()
+                                ->title('Cuota cancelada');
+
+                            if ($record->canPrintRefundReceipt()) {
+                                $notification->actions([
+                                    Action::make('printRefund')
+                                        ->label('Imprimir nota de devolución')
+                                        ->url(route('quotas.receipt.show', ['quota' => $record->id, 'type' => 'refund']))
+                                        ->openUrlInNewTab()
+                                        ->button(),
+                                ]);
+                            }
+
+                            $notification->send();
                         }),
                 ]),
             ]);

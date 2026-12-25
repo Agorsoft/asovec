@@ -77,7 +77,7 @@ class RegistrationReceiptController extends Controller
             'pdf_meta' => [
                 'creator' => 'AsoVec',
                 'author' => 'AsoVec',
-                'title' => 'Recibo de inscripción',
+                'title' => $registration->is_invitation ? 'Justificante de invitación' : 'Recibo de inscripción',
                 'keywords' => 'AsoVec, recibo, inscripción',
                 'filename' => $filename,
             ],

@@ -6,6 +6,7 @@ use App\Enums\EventStatus;
 use App\Enums\EventType;
 use App\Enums\RegistrationStatus;
 use App\Models\Event;
+use App\Models\Registration;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
@@ -142,6 +143,16 @@ class EventInfolist
                         TextEntry::make('pending_discounts')->label('Inscripciones pendientes')->money('EUR')
                             ->state(fn (Event $record): float => (float) $record->registrations()->where('status', RegistrationStatus::Pendiente->value)->sum('discount_amount')),
                     ])->columns(2)->columnSpanFull(),
+                Section::make('Invitaciones')
+                    ->visible(fn (Event $record): bool => $record->event_type === EventType::Evento)
+                    ->schema([
+                        TextEntry::make('confirmed_invitations')->label('Invitaciones confirmadas')
+                            ->state(fn (Event $record): int => $record->registrations()->where('status', RegistrationStatus::Confirmada->value)->where('is_invitation', true)->count()),
+                        TextEntry::make('confirmed_invitation_amount')->label('Importe exento confirmado')->money('EUR')
+                            ->state(fn (Event $record): float => (float) $record->registrations()->where('status', RegistrationStatus::Confirmada->value)->selectRaw('COALESCE(SUM('.Registration::INVITATION_AMOUNT_SQL.'), 0) as aggregate')->value('aggregate')),
+                        TextEntry::make('pending_invitations')->label('Invitaciones pendientes')
+                            ->state(fn (Event $record): int => $record->registrations()->where('status', RegistrationStatus::Pendiente->value)->where('is_invitation', true)->count()),
+                    ])->columns(3)->columnSpanFull(),
                 Section::make('Resumen de ventas')
                     ->visible(fn (Event $record): bool => $record->event_type === EventType::Venta)
                     ->schema([

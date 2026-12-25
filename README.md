@@ -1,6 +1,6 @@
 # MiAsovec — Gestión de Asociaciones
 
-**Versión: 1.6.2**
+**Versión: 1.7.0**
 
 AsoVec es una aplicación web para la gestión integral de asociaciones: socios y no socios, cuotas, eventos e inscripciones, ventas directas, contabilidad y documentación.
 
@@ -8,12 +8,15 @@ AsoVec es una aplicación web para la gestión integral de asociaciones: socios 
 
 - **Socios y no socios:** fichas, estados, numeración, importación masiva y conversión de no socio a socio. Fotografías almacenadas de forma privada.
 - **Cuotas:** tipos y periodos, cobros, cancelaciones, avisos y recibos PDF, con protección del historial económico.
-- **Eventos, inscripciones y venta directa:** tarifas, bonificaciones, recargos, aforo, cobros, devoluciones y justificantes.
+- **Eventos, inscripciones y venta directa:** tarifas, bonificaciones, recargos, aforo, cobros, devoluciones, justificantes e invitaciones gratuitas con trazabilidad de la tarifa exenta. Alta de inscripciones desde la ficha del evento.
 - **Contabilidad:** movimientos manuales y automáticos, relaciones entre partidas, filtros y justificantes PDF A4/A5.
 - **Datos bancarios y SEPA:** validación de IBAN, mandatos y documentos descargables.
 - **Documentación:** plantillas DOCX, generación PDF, consentimientos y etiquetas postales.
+- **Comunicaciones:** preparación de mensajes por WhatsApp desde las fichas, cuotas e inscripciones y un centro de comunicaciones con selección de destinatarios y plantillas reutilizables.
 - **Administración:** usuarios, permisos por rol, autenticación de dos factores y configuración horaria de la asociación.
 - **Mantenimiento:** copias SQL nativas y portables, copias completas ZIP y cifradas, verificaciones y actualizador integrado.
+
+El envío por WhatsApp se realiza manualmente, conversación por conversación, después de revisar el destinatario y el mensaje. AsoVec no usa una API de envío masivo, no envía automáticamente, no confirma la entrega y no adjunta automáticamente documentos privados. Requiere que el operador disponga de acceso a WhatsApp y que el destinatario tenga teléfono válido y consentimiento vigente.
 
 ## Requisitos
 
@@ -46,7 +49,7 @@ Consultar [INSTALL.md](INSTALL.md) para el procedimiento completo y las precauci
 
 Usar el actualizador integrado de AsoVec y el paquete de actualización oficial, no el instalador de primera instalación ni el ZIP del código fuente de GitHub como sustituto del paquete preparado para actualizar.
 
-Antes de aplicar la actualización, conservar un respaldo verificado de la base de datos, archivos de la instalación y fotografías. La versión 1.6.2 incorpora migraciones de integridad, zona horaria configurable y traslado controlado de fotografías públicas antiguas. Los pasos adicionales para una instalación anterior se indican en [INSTALL.md](INSTALL.md#actualizar-una-instalación-existente-a-162).
+Antes de aplicar la actualización, conservar un respaldo verificado de la base de datos, archivos de la instalación y fotografías. La versión 1.7.0 añade dos migraciones respecto a 1.6.2 (invitaciones y plantillas de WhatsApp), para un total de 28. Las copias anteriores deben conservarse junto con una versión de código y estructura compatible; no forzar su restauración sobre el nuevo esquema. Los pasos se indican en [INSTALL.md](INSTALL.md#actualizar-una-instalación-existente-a-170).
 
 El historial de la versión se encuentra en [CHANGELOG.md](CHANGELOG.md).
 

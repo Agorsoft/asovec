@@ -1,4 +1,4 @@
-# Instalar y actualizar AsoVec 1.6.2
+# Instalar y actualizar AsoVec 1.7.0
 
 ## Elegir el procedimiento correcto
 
@@ -74,13 +74,17 @@ php artisan serve --host=127.0.0.1 --port=8126 --no-reload
 
 La opción `--no-reload` evita que la escritura de `.env` por el asistente provoque la interrupción de la petición. El servidor de desarrollo sin esa opción reinició el proceso durante la prueba, dejando las tablas creadas pero no el administrador. No utilizar el servidor integrado de desarrollo como servidor de producción.
 
-## Actualizar una instalación existente a 1.6.2
+Si después de completar el asistente con `--no-reload` vuelve a aparecer la pantalla de instalación, comprobar primero que `APP_INSTALLED=true`, las 28 migraciones están aplicadas y el administrador existe. Si es así, detener el servidor de desarrollo y arrancarlo nuevamente para que recoja la configuración actualizada. No repetir la instalación.
+
+## Actualizar una instalación existente a 1.7.0
+
+El punto de partida recomendado es AsoVec 1.6.2 con sus 26 migraciones aplicadas, recursos públicos accesibles y fotografías privadas verificadas. Si se parte de una versión anterior, actualizar primero a esa referencia y completar las comprobaciones correspondientes; consultar su historial en `CHANGELOG.md`.
 
 ### Antes de actualizar
 
 1. Identificar la instalación y su base de datos; confirmar que se está operando en el destino correcto. Comprobar PHP CLI/web, Composer, extensiones y disponibilidad de las herramientas de copia del motor SQL usado.
 2. Conservar fuera del directorio público una copia recuperable de los archivos, incluidos `.env`, código, recursos y almacenamiento, y del SQL. Verificar las copias; conservar también la clave `APP_KEY` de la instalación. No enviarla a terceros ni publicarla.
-3. Revisar la integridad de los datos **antes** de instalar las nuevas restricciones: números de recibo e inscripción, periodos activos de cuotas, movimientos contables automáticos duplicados, relaciones huérfanas. Las anomalías deben resolverse con una revisión del historial, no mediante borrados o renumeraciones automáticos.
+3. Comprobar que la instalación 1.6.2 está íntegra: sin migraciones pendientes, duplicidades contables incompatibles ni relaciones huérfanas. Las anomalías deben resolverse con una revisión del historial, no mediante borrados o renumeraciones automáticos.
 4. Confirmar espacio disponible, permisos, ausencia de trabajos o restauraciones pendientes y una ventana de mantenimiento. Si el PHP CLI por defecto no coincide con el PHP web, seleccionar la ruta CLI correcta.
 5. Verificar la huella SHA-256 del paquete de actualización frente a la huella publicada por quien lo distribuye. Un ZIP de origen desconocido no debe ejecutarse.
 
@@ -90,7 +94,14 @@ Utilizar la opción de actualización de AsoVec, por archivo ZIP o URL HTTPS de 
 
 Conservar el `.env` y los datos de la instalación. Las copias y preparaciones privadas tienen permisos restrictivos; los recursos estáticos públicos deben ser legibles para el servidor web. No aplicar permisos recursivos indiscriminados a todo el proyecto. El actualizador de esta versión normaliza temporalmente la máscara de creación durante la instalación de archivos y Composer y restaura la anterior después.
 
-Tras el éxito, comprobar la versión, las 26 migraciones (seis nuevas respecto a 1.6.1), acceso al panel, CSS/JavaScript, operaciones habituales, PDF y copias. Si se detecta un fallo, conservar el diagnóstico y los respaldos y revisar el estado antes de reintentar o restaurar.
+Tras el éxito, comprobar la versión 1.7.0, las 28 migraciones, acceso al panel, CSS/JavaScript, operaciones habituales, PDF y copias. Las dos migraciones nuevas respecto a 1.6.2 son:
+
+- `2026_12_24_100000_add_invitations_to_registrations_table`: datos de invitaciones, sin declarar invitaciones las inscripciones antiguas.
+- `2026_12_25_100000_create_whatsapp_templates_table`: catálogo de plantillas, inicialmente vacío.
+
+Comprobar el alta desde un evento abierto, las invitaciones gratuitas sin movimientos económicos, la preparación manual de mensajes y los permisos de comunicaciones. Las plantillas se gestionan en Configuración → Plantillas → Plantillas de WhatsApp. Los perfiles no administradores necesitan los permisos correspondientes; no habilitarlos sin revisar las funciones de cada usuario.
+
+Si se detecta un fallo, conservar el diagnóstico y los respaldos y revisar el estado antes de reintentar o restaurar.
 
 ### Configuración horaria de una instalación antigua
 
@@ -135,7 +146,7 @@ php artisan up
 
 El comando de diagnóstico no cambia datos; el modo `--apply` traslada los archivos y actualiza las referencias. Los archivos huérfanos se preservan en almacenamiento privado para revisión. No eliminar manualmente las copias antiguas sin comprobar las referencias y el resultado del traslado.
 
-En instalaciones nuevas de 1.6.2 las fotografías se guardan directamente en privado, por lo que este procedimiento de traslado no es necesario.
+En instalaciones nuevas de 1.7.0 las fotografías se guardan directamente en privado, por lo que este procedimiento de traslado no es necesario. Si una ficha conserva una referencia antigua sin archivo privado válido, el formulario no carga la referencia como una fotografía existente: permite editar otros datos y conserva la referencia hasta sustituirla por una nueva fotografía. No elimina archivos ni migra fotos de forma automática.
 
 ## Copias, recuperación y seguridad
 
@@ -143,10 +154,11 @@ En instalaciones nuevas de 1.6.2 las fotografías se guardan directamente en pri
 - Una copia completa ZIP incluye datos y los archivos contemplados por su manifiesto; no equivale a una copia del código completo, de `.env` o de toda la máquina. Las copias protegidas `.asovec` requieren conservar el código de recuperación en un lugar seguro independiente de la copia.
 - Utilizar las funciones de verificación, importación y restauración de AsoVec según el origen, versión y motor. La comprobación de un archivo no equivale a haber probado una restauración completa en un destino independiente.
 - No ejecutar SQL de procedencia desconocida ni sobrescribir un destino operativo con pruebas de restauración. Mantener los respaldos y secretos fuera del repositorio y de la raíz pública.
+- La 1.7.0 modifica el esquema de datos y la huella de migraciones. Las copias de una versión anterior no son directamente intercambiables con las de 1.7.0; para recuperar un estado anterior utilizar un entorno independiente con su código y esquema compatibles. Generar y verificar nuevas copias tras actualizar.
 
 ## Resolución de errores
 
-Si el asistente web falla después de comprobar la conexión, no repetir la instalación a ciegas: el controlador actual escribe `APP_INSTALLED=true` antes de ejecutar migraciones y crear el administrador. Revisar primero el estado de la base de datos y de `.env`; comprobar si se han creado tablas y el administrador y consultar los registros del servidor y Laravel. Esta limitación permanece en 1.6.2. En una instalación de desarrollo exclusiva y desechable puede prepararse de nuevo un destino vacío después de identificar la causa. No aplicar ese procedimiento a una instalación con datos reales.
+Si el asistente web falla después de comprobar la conexión, no repetir la instalación a ciegas: el controlador actual escribe `APP_INSTALLED=true` antes de ejecutar migraciones y crear el administrador. Revisar primero el estado de la base de datos y de `.env`; comprobar si se han creado tablas y el administrador y consultar los registros del servidor y Laravel. Esta limitación permanece en 1.7.0. En una instalación de desarrollo exclusiva y desechable puede prepararse de nuevo un destino vacío después de identificar la causa. No aplicar ese procedimiento a una instalación con datos reales.
 
 No ejecutar dos instaladores a la vez ni abrir el asistente mientras se prepara el proyecto. `install.php` no es una ruta web: se limita a CLI y debe quedar fuera de `public/`. Si detecta una instalación existente, mantenimiento o restauración pendiente, se detiene. No sustituir `.env`, no regenerar `APP_KEY` en una instalación existente y no borrar bases de datos para resolver errores.
 

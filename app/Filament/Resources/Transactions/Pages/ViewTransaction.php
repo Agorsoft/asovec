@@ -45,42 +45,6 @@ class ViewTransaction extends ViewRecord
                 ->url(fn () => TransactionResource::getUrl('index'))
                 ->color('gray'),
 
-            ActionGroup::make([
-                Action::make('printReceiptFull')
-                    ->label('Justificante completo A4')
-                    ->icon('heroicon-o-printer')
-                    ->url(fn (): ?string => TransactionReceiptService::url(
-                        $this->getRecord(),
-                        'full'
-                    )
-                    )
-                    ->openUrlInNewTab(),
-
-                Action::make('printReceiptAssociation')
-                    ->label('Original asociación A5')
-                    ->icon('heroicon-o-building-office-2')
-                    ->url(fn (): ?string => TransactionReceiptService::url(
-                        $this->getRecord(),
-                        'association'
-                    )
-                    )
-                    ->openUrlInNewTab(),
-
-                Action::make('printReceiptRecipient')
-                    ->label('Copia interesado A5')
-                    ->icon('heroicon-o-user')
-                    ->url(fn (): ?string => TransactionReceiptService::url(
-                        $this->getRecord(),
-                        'recipient'
-                    )
-                    )
-                    ->openUrlInNewTab(),
-            ])
-                ->label('Imprimir')
-                ->icon('heroicon-o-printer')
-                ->button()
-                ->visible(fn (): bool => $this->canPrintReceipt()),
-
             ActionGroup::make(
                 $this->getRelatedTransactions()
                     ->map(fn (Transaction $related): Action => Action::make('relatedTransaction'.$related->id)
@@ -100,6 +64,46 @@ class ViewTransaction extends ViewRecord
                 ->button()
                 ->visible(fn (): bool => $this->getRelatedTransactions()->isNotEmpty()
                 ),
+
+            ActionGroup::make([
+                Action::make('printReceiptFull')
+                    ->label('Justificante completo A4')
+                    ->icon('heroicon-o-printer')
+                    ->color('gray')
+                    ->url(fn (): ?string => TransactionReceiptService::url(
+                        $this->getRecord(),
+                        'full'
+                    )
+                    )
+                    ->openUrlInNewTab(),
+
+                Action::make('printReceiptAssociation')
+                    ->label('Original asociación A5')
+                    ->icon('heroicon-o-building-office-2')
+                    ->color('gray')
+                    ->url(fn (): ?string => TransactionReceiptService::url(
+                        $this->getRecord(),
+                        'association'
+                    )
+                    )
+                    ->openUrlInNewTab(),
+
+                Action::make('printReceiptRecipient')
+                    ->label('Copia interesado A5')
+                    ->icon('heroicon-o-user')
+                    ->color('gray')
+                    ->url(fn (): ?string => TransactionReceiptService::url(
+                        $this->getRecord(),
+                        'recipient'
+                    )
+                    )
+                    ->openUrlInNewTab(),
+            ])
+                ->label('Imprimir')
+                ->icon('heroicon-o-printer')
+                ->color('gray')
+                ->button()
+                ->visible(fn (): bool => $this->canPrintReceipt()),
 
             EditAction::make()
                 ->label('Editar'),

@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\DB;
 final class PortableBackupSchema
 {
     // Parents precede children. The one nullable self-reference is filled in a second pass.
-    public const TABLES = ['users', 'associations', 'members', 'quota_types', 'events', 'quotas', 'registrations', 'transactions', 'notifications', 'imports', 'exports', 'failed_import_rows', 'label_templates', 'document_templates', 'document_generations', 'email_templates'];
+    public const TABLES = ['users', 'associations', 'members', 'quota_types', 'events', 'quotas', 'registrations', 'transactions', 'notifications', 'imports', 'exports', 'failed_import_rows', 'label_templates', 'document_templates', 'document_generations', 'email_templates', 'whatsapp_templates'];
 
     public const RUNTIME = [
         'sessions',
@@ -45,10 +45,11 @@ final class PortableBackupSchema
         'password_reset_tokens' => 'created_at email token',
         'quota_types' => 'align_period_start created_at default_amount description grace_days id name period_reference_date period_type refund_days sort_order updated_at',
         'quotas' => 'amount created_at due_date id member_id notes paid_at payment_method period_end period_start quota_type_id receipt_number status updated_at',
-        'registrations' => 'amount companion_quantity created_at discount_amount event_id id member_id member_quantity non_member_quantity notes paid_at payment_method registration_number registration_sequence registration_type sponsor_member_id status surcharge_amount unit_base_price unit_companion_discount unit_companion_surcharge unit_member_discount unit_non_member_surcharge updated_at',
+        'registrations' => 'amount companion_quantity created_at discount_amount event_id id invitation_reason invited_by is_invitation member_id member_quantity non_member_quantity notes paid_at payment_method registration_number registration_sequence registration_type sponsor_member_id status surcharge_amount unit_base_price unit_companion_discount unit_companion_surcharge unit_member_discount unit_non_member_surcharge updated_at',
         'sessions' => 'id ip_address last_activity payload user_agent user_id',
         'transactions' => 'amount category_id created_at date description id notes parent_transaction_id payment_method receipt_number reference_id reference_type source_type type updated_at',
         'users' => 'created_at email email_verified_at id is_admin name password remember_token two_factor_confirmed_at two_factor_recovery_codes two_factor_secret updated_at user_type',
+        'whatsapp_templates' => 'created_at id is_active message name updated_at',
     ];
 
     private const EXPECTED_FUNCTIONAL_INDEXES = [

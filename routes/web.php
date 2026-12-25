@@ -17,6 +17,7 @@ use App\Http\Controllers\QuotaReceiptController;
 use App\Http\Controllers\RegistrationReceiptController;
 use App\Http\Controllers\TransactionReceiptController;
 use App\Http\Controllers\UpdateStatusController;
+use App\Http\Controllers\WhatsAppOpenController;
 use App\Http\Middleware\AuthorizeDocumentAccess;
 use App\Http\Middleware\SyncDailyStatuses;
 use Illuminate\Support\Facades\Auth;
@@ -69,6 +70,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('asovec/sql/resumen/{name}', [ExternalSqlBackupController::class, 'summary'])->where('name', 'asovec-sql-import-[a-f0-9]{32}')->withoutMiddleware(SyncDailyStatuses::class)->name('asovec.sql.summary');
     Route::post('asovec/sql/restaurar', [ExternalSqlBackupController::class, 'start'])->withoutMiddleware(SyncDailyStatuses::class)->middleware('throttle:5,1')->name('asovec.sql.start');
     Route::post('asovec/sql/cancelar', [ExternalSqlBackupController::class, 'discard'])->name('asovec.sql.discard');
+    Route::get('socios/whatsapp/abrir', WhatsAppOpenController::class)
+        ->withoutMiddleware(SyncDailyStatuses::class)->name('members.whatsapp.open');
     Route::get('socios/{member}/foto', [MemberPhotoController::class, 'show'])
         ->middleware(AuthorizeDocumentAccess::class.':members.view')->name('members.photo.show');
     Route::get('socios/{member}/foto/descargar', [MemberPhotoController::class, 'download'])

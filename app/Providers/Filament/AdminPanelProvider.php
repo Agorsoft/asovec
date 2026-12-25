@@ -89,6 +89,10 @@ class AdminPanelProvider extends PanelProvider
                     ->icon(Heroicon::OutlinedCurrencyEuro)
                     ->collapsed(),
                 NavigationGroup::make()
+                    ->label('Comunicaciones')
+                    ->icon(Heroicon::OutlinedChatBubbleLeftRight)
+                    ->collapsed(),
+                NavigationGroup::make()
                     ->label('Reportes')
                     ->icon(Heroicon::OutlinedChartBar)
                     ->collapsed(),

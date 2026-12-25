@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Registrations\Pages;
 
 use App\Enums\PaymentMethod;
 use App\Enums\RegistrationStatus;
+use App\Filament\Actions\WhatsAppRecordAction;
 use App\Filament\Resources\Registrations\RegistrationResource;
 use App\Models\Association;
 use Filament\Actions\Action;
@@ -28,6 +29,49 @@ class ViewRegistration extends ViewRecord
                 ->icon('heroicon-o-arrow-left')
                 ->url(fn () => RegistrationResource::getUrl('index'))
                 ->color('gray'),
+            Action::make('confirm')
+                ->label('Confirmar')
+                ->icon('heroicon-o-check-circle')
+                ->color('success')
+                ->visible(fn (): bool => RegistrationResource::canEdit($this->record) && $this->record->status === RegistrationStatus::Pendiente)
+                ->schema([
+                    Select::make('payment_method')
+                        ->label('Método de pago')
+                        ->options(fn (): array => Association::paymentMethodOptions())
+                        ->default(fn (): ?string => Association::defaultPaymentMethod())
+                        ->native(false)
+                        ->visible(fn (): bool => ! $this->record->is_invitation)
+                        ->required(fn (): bool => ! $this->record->is_invitation),
+                    Textarea::make('notes')
+                        ->label('Notas')
+                        ->rows(3),
+                ])
+                ->action(function (array $data): void {
+                    abort_unless(RegistrationResource::canEdit($this->record), 403);
+                    $paymentMethod = $data['payment_method'] ?? null;
+                    $paymentMethod = $paymentMethod instanceof PaymentMethod ? $paymentMethod->value : $paymentMethod;
+
+                    $this->record->confirm(
+                        $paymentMethod,
+                        filled($data['notes'] ?? null) ? (string) $data['notes'] : null,
+                    );
+
+                    $this->record->refresh();
+
+                    Notification::make()
+                        ->success()
+                        ->title('Inscripción confirmada')
+                        ->actions([
+                            Action::make('printReceipt')
+                                ->label('Imprimir recibo A4')
+                                ->url(route('registrations.receipt.show', ['registration' => $this->record->id, 'type' => 'full']))
+                                ->openUrlInNewTab()
+                                ->button(),
+                        ])
+                        ->send();
+                }),
+            WhatsAppRecordAction::make()
+                ->record(fn () => $this->getRecord()),
             ActionGroup::make([
                 Action::make('printReceiptFull')
                     ->label('Recibo completo')
@@ -75,47 +119,6 @@ class ViewRegistration extends ViewRecord
                 ->color('gray')
                 ->visible(fn (): bool => $this->record->canPrintReceipt() || $this->record->canPrintRefundReceipt())
                 ->button(),
-            Action::make('confirm')
-                ->label('Confirmar')
-                ->icon('heroicon-o-check-circle')
-                ->color('success')
-                ->visible(fn (): bool => RegistrationResource::canEdit($this->record) && $this->record->status === RegistrationStatus::Pendiente)
-                ->schema([
-                    Select::make('payment_method')
-                        ->label('Método de pago')
-                        ->options(fn (): array => Association::paymentMethodOptions())
-                        ->default(fn (): ?string => Association::defaultPaymentMethod())
-                        ->native(false)
-                        ->required(),
-                    Textarea::make('notes')
-                        ->label('Notas')
-                        ->rows(3),
-                ])
-                ->action(function (array $data): void {
-                    abort_unless(RegistrationResource::canEdit($this->record), 403);
-                    $paymentMethod = $data['payment_method'] instanceof PaymentMethod
-                        ? $data['payment_method']->value
-                        : (string) $data['payment_method'];
-
-                    $this->record->confirm(
-                        $paymentMethod,
-                        filled($data['notes'] ?? null) ? (string) $data['notes'] : null,
-                    );
-
-                    $this->record->refresh();
-
-                    Notification::make()
-                        ->success()
-                        ->title('Inscripción confirmada')
-                        ->actions([
-                            Action::make('printReceipt')
-                                ->label('Imprimir recibo A4')
-                                ->url(route('registrations.receipt.show', ['registration' => $this->record->id, 'type' => 'full']))
-                                ->openUrlInNewTab()
-                                ->button(),
-                        ])
-                        ->send();
-                }),
             EditAction::make()
                 ->label('Editar'),
             Action::make('cancel')

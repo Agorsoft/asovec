@@ -30,6 +30,7 @@ class TransactionBreakdownService
 
         if (
             ! $registration instanceof Registration
+            || $registration->is_invitation
             || $children->isEmpty()
         ) {
             return $lines;

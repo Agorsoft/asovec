@@ -56,6 +56,7 @@ class EventRegistrationCsv
                 'Método pago',
                 'Pagada',
                 'Notas',
+                ...($isSale ? [] : ['Invitación', 'Importe exento', 'Confirmación invitación']),
             ], ';', '"', '');
 
             /** @var Registration $registration */
@@ -75,9 +76,14 @@ class EventRegistrationCsv
                     number_format($surcharge, 2, ',', '.'),
                     number_format((float) $registration->discount_amount, 2, ',', '.'),
                     number_format((float) $registration->total_amount, 2, ',', '.'),
-                    $registration->payment_method,
-                    $registration->paid_at?->format('d/m/Y H:i'),
+                    $registration->is_invitation ? 'Invitación (sin cobro)' : $registration->payment_method,
+                    $registration->is_invitation ? null : $registration->paid_at?->format('d/m/Y H:i'),
                     $registration->notes,
+                    ...($isSale ? [] : [
+                        $registration->is_invitation ? 'Sí' : 'No',
+                        number_format((float) $registration->invitation_amount, 2, ',', '.'),
+                        $registration->is_invitation ? $registration->paid_at?->format('d/m/Y H:i') : null,
+                    ]),
                 ], ';', '"', '');
             }
 
@@ -96,6 +102,7 @@ class EventRegistrationCsv
                 ...array_map(fn (string $field): string => number_format($registrations->sum(fn (Registration $record): float => (float) $record->{$field}), 2, ',', '.'),
                     ['amount', 'surcharge_amount', 'discount_amount', 'total_amount']),
                 '', '', '',
+                ...($isSale ? [] : ['', number_format($registrations->sum(fn (Registration $record): float => (float) $record->invitation_amount), 2, ',', '.'), '']),
             ], ';', '"', '');
 
             fclose($stream);

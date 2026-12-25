@@ -174,7 +174,7 @@ test('las altas con foto utilizan nombres anonimos y almacenamiento privado', fu
     expect(Storage::disk('public')->allFiles('members/photos'))->toBe([]);
 });
 
-test('un formulario no permite apropiarse de una ruta de fotografia ajena', function () {
+test('un formulario no permite apropiarse de una ruta de fotografia ajena', function (?string $original) {
     $this->actingAs(User::factory()->create(['is_admin' => true]));
 
     $path = photoPrivacyPrivatePath();
@@ -186,7 +186,7 @@ test('un formulario no permite apropiarse de una ruta de fotografia ajena', func
     ]);
 
     $member = Member::factory()->create([
-        'photo_path' => null,
+        'photo_path' => $original,
         'status' => MemberStatus::Pendiente,
         'payment_method_id' => PaymentMethod::Transferencia,
     ]);
@@ -206,11 +206,14 @@ test('un formulario no permite apropiarse de una ruta de fotografia ajena', func
         ->assertStatus(200)
         ->assertHasErrors(['data.photo_path']);
 
-    expect($member->fresh()->photo_path)->toBeNull()
+    expect($member->fresh()->photo_path)->toBe($original)
         ->and($other->fresh()->photo_path)->toBe($path);
 
     Storage::disk(MemberPhoto::DISK)->assertExists($path);
-});
+})->with([
+    'sin foto' => [null],
+    'referencia antigua' => ['members/photos/missing-legacy.png'],
+]);
 
 test('editar otros datos mantiene la foto privada y su vista previa autorizada', function () {
     $this->actingAs(User::factory()->create(['is_admin' => true]));
@@ -226,3 +229,51 @@ test('editar otros datos mantiene la foto privada y su vista previa autorizada',
     expect($member->fresh()->photo_path)->toBe($path);
     Storage::disk(MemberPhoto::DISK)->assertExists($path);
 });
+
+test('una referencia obsoleta no se carga en el formulario y no se pierde al editar otros datos', function (string $old) {
+    $this->actingAs(User::factory()->create(['is_admin' => true]));
+    $member = Member::factory()->create([
+        'photo_path' => $old,
+        'status' => MemberStatus::Pendiente,
+        'payment_method_id' => PaymentMethod::Transferencia,
+    ]);
+
+    $component = Livewire::test(EditMember::class, ['record' => $member->id]);
+    expect((array) $component->get('data.photo_path'))->toBe([]);
+    expect($member->fresh()->photo_path)->toBe($old);
+
+    $component
+        ->fillForm(['notes' => 'Cambio de observaciones'])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($member->fresh()->photo_path)->toBe($old)
+        ->and($member->fresh()->notes)->toBe('Cambio de observaciones');
+    expect(Storage::disk(MemberPhoto::DISK)->allFiles())->toBe([]);
+})->with([
+    'ruta publica antigua' => ['members/photos/missing-legacy.png'],
+    'ruta privada sin archivo' => [photoPrivacyPrivatePath()],
+]);
+
+test('una referencia obsoleta puede sustituirse por una nueva fotografia privada', function (string $old) {
+    $this->actingAs(User::factory()->create(['is_admin' => true]));
+    $member = Member::factory()->create([
+        'photo_path' => $old,
+        'status' => MemberStatus::Pendiente,
+        'payment_method_id' => PaymentMethod::Transferencia,
+    ]);
+
+    Livewire::test(EditMember::class, ['record' => $member->id])
+        ->fillForm(['photo_path' => UploadedFile::fake()->createWithContent('reemplazo.png', photoPrivacyPng())])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    $new = $member->fresh()->photo_path;
+    expect(MemberPhoto::validPath($new))->toBeTrue()
+        ->and($new)->not->toBe($old)
+        ->and(Storage::disk(MemberPhoto::DISK)->get($new))->toBe(photoPrivacyPng());
+    expect(Storage::disk('public')->allFiles('members/photos'))->toBe([]);
+})->with([
+    'ruta publica antigua' => ['members/photos/missing-legacy.png'],
+    'ruta privada sin archivo' => [photoPrivacyPrivatePath()],
+]);
