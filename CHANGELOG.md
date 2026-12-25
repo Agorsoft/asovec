@@ -1,5 +1,38 @@
 # Historial de cambios de AsoVec
 
+## 1.7.0
+
+**Validación funcional y de datos: 25 de diciembre de 2026.**
+
+### Inscripciones y eventos
+
+- Invitaciones gratuitas para socios, acompañantes y no socios. Conservan la tarifa exenta, el autor de la invitación y, opcionalmente, un motivo; el total exigible es cero, sin generar cobros ni devoluciones ficticios.
+- Justificantes, fichas, totales y exportaciones adaptados para distinguir las invitaciones. Las inscripciones anteriores conservan sus datos económicos.
+- Alta desde la relación de inscripciones de la ficha del evento, con evento preseleccionado y bloqueado, retorno a su ficha y comprobación de permisos, estado y plazo en servidor.
+- Orden visual más coherente de las acciones en fichas, listados y relaciones; corrección de la disponibilidad de justificantes de cuotas conforme al estado y a la correspondencia contable.
+
+### Comunicaciones
+
+- Preparación individual de mensajes de WhatsApp desde socios y no socios, con normalización del teléfono, permiso específico y comprobación del consentimiento.
+- Comunicación contextual desde cuotas e inscripciones, con acceso independiente a los documentos permitidos. Los PDF se descargan o consultan por separado: no se adjuntan automáticamente ni se exponen mediante enlaces públicos.
+- Centro de comunicaciones con búsqueda, filtros de socios, cuotas e inscripciones, selección limitada a 50 destinatarios, mensaje común y revisión individual de mensajes personalizados.
+- Apertura de conversaciones en otra pestaña mediante enlaces temporales, vinculados a la sesión y al usuario, con nueva comprobación de permisos, consentimiento y destinatario.
+- Plantillas permanentes en Configuración → Plantillas → Plantillas de WhatsApp, con consulta, creación, edición, duplicación, archivo y reactivación, permisos diferenciados y variables de personalización. Se mantienen los ejemplos rápidos y se ofrecen solo las plantillas activas para cargar en el centro.
+- El envío final es manual en WhatsApp, destinatario a destinatario. No hay envío automático, confirmación de entrega ni integración con una API de mensajería de pago.
+
+### Privacidad y mantenimiento
+
+- Una referencia obsoleta de fotografía no bloquea la edición del socio ni la sustitución por una fotografía privada nueva. Se conserva la referencia si se editan otros datos, y no se modifica la protección contra rutas manipuladas.
+- Dos migraciones nuevas sobre las 26 de 1.6.2: datos de invitación en inscripciones y tabla de plantillas de WhatsApp.
+- Esquema portable actualizado. Las nuevas copias incluyen las plantillas activas y archivadas. Las copias de esquemas anteriores requieren una versión de código y estructura compatible.
+
+### Validaciones
+
+- PHP 8.5.3 con MySQL 8.4.2 y PHP 8.4.3 con MariaDB 12.3.4: migración desde datos ficticios de la revisión anterior, conservación del historial contable, copia autenticada y restauración en cada motor; huellas del esquema portable y de migraciones coincidentes.
+- Pruebas visuales de los flujos funcionales de invitaciones, acciones y comunicaciones en instalación SQLite aislada.
+- Regresión antes de cambiar el número de versión y recompilar los recursos: **823 pruebas superadas, 1 omitida, 3.775 aserciones**. La prueba omitida es la conocida del instalador. Laravel Pint: 428 archivos correctos.
+- Antes de poner en producción, verificar el paquete de distribución final, una instalación nueva y el recorrido de actualización desde 1.6.2.
+
 ## 1.6.2
 
 **Validación de la versión: 22 de diciembre de 2026.**
