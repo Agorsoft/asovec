@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Models\Member;
+use App\Models\Quota;
+use App\Models\Registration;
 use App\Models\User;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Support\Facades\Crypt;
@@ -20,15 +22,43 @@ final class WhatsAppOpenTicket
             return null;
         }
 
+        return self::encrypt($user, $record, $previewPhone, $message, $session);
+    }
+
+    public static function issueForRecord(?User $user, Quota|Registration $record, mixed $snapshot, mixed $previewPhone, mixed $message, string $session): ?array
+    {
+        $context = WhatsAppRecordCommunication::context($user, $record->fresh());
+
+        if ($context === null
+            || ! is_string($snapshot)
+            || ! hash_equals($context['fingerprint'], $snapshot)
+            || $session === ''
+            || WhatsAppCommunication::prepareLink($user, $context['member'], $previewPhone, $message) === null) {
+            return null;
+        }
+
+        return [
+            'ticket' => self::encrypt($user, $context['member'], $previewPhone, $message, $session, [
+                'type' => $context['type'],
+                'id' => $context['id'],
+                'fingerprint' => $context['fingerprint'],
+            ]),
+            'document' => $context['document'],
+        ];
+    }
+
+    private static function encrypt(User $user, Member $record, string $phone, string $message, string $session, ?array $context = null): string
+    {
         // Do not store plaintext messages or phone numbers in local links or draft records.
         return Crypt::encryptString(json_encode([
             'purpose' => self::PURPOSE,
             'user' => (string) $user->getKey(),
             'session' => hash('sha256', $session),
             'member' => (int) $record->getKey(),
-            'phone' => $previewPhone,
+            'phone' => $phone,
             'message' => trim($message),
             'expires' => now()->timestamp + self::TTL,
+            'context' => $context,
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
     }
 
@@ -55,6 +85,31 @@ final class WhatsAppOpenTicket
             || ! is_int($data['member'] ?? null)
             || $data['member'] <= 0) {
             return null;
+        }
+
+        $scope = $data['context'] ?? null;
+
+        if ($scope !== null) {
+            if (! is_array($scope)
+                || ! is_int($scope['id'] ?? null)
+                || $scope['id'] <= 0
+                || ! is_string($scope['fingerprint'] ?? null)) {
+                return null;
+            }
+
+            $record = match ($scope['type'] ?? null) {
+                'quota' => Quota::query()->find($scope['id']),
+                'registration' => Registration::query()->find($scope['id']),
+                default => null,
+            };
+
+            $context = WhatsAppRecordCommunication::context($user, $record);
+
+            if ($context === null
+                || (int) $context['member']->getKey() !== $data['member']
+                || ! hash_equals($context['fingerprint'], $scope['fingerprint'])) {
+                return null;
+            }
         }
 
         $member = Member::query()->find($data['member']);

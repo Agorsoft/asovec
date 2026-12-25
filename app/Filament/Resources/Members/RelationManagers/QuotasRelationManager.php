@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Members\RelationManagers;
 
 use App\Enums\PdfEngine;
 use App\Enums\QuotaStatus;
+use App\Filament\Actions\WhatsAppRecordAction;
 use App\Mail\QuotaMemberReceiptMail;
 use App\Mail\QuotaPendingNoticeMail;
 use App\Models\Association;
@@ -221,6 +222,7 @@ class QuotasRelationManager extends RelationManager
                             ->body('Se ha enviado el email a '.$memberEmail)
                             ->send();
                     }),
+                WhatsAppRecordAction::make(),
                 ActionGroup::make([
                     Action::make('printReceiptFull')
                         ->label('Recibo completo')

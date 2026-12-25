@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Members\RelationManagers;
 
 use App\Enums\RegistrationStatus;
 use App\Enums\RegistrationType;
+use App\Filament\Actions\WhatsAppRecordAction;
 use App\Models\Registration;
 use App\Models\User;
 use Filament\Actions\Action;
@@ -160,6 +161,7 @@ class RegistrationsRelationManager extends RelationManager
             ])
             ->recordActions([
                 ViewAction::make(),
+                WhatsAppRecordAction::make(),
                 ActionGroup::make([
                     Action::make('printReceiptFull')
                         ->label('Recibo completo')

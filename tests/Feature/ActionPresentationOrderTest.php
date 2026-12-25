@@ -134,8 +134,8 @@ test('la ficha de cuota sitúa pagar y enviar antes de imprimir, editar y cancel
 
     $actions = visualHeaderActions(ViewQuota::class, ['record' => $quota->id]);
 
-    expect(visualActionOrder($actions))->toBe(['backToListing', 'markAsPaid', 'sendEmail', 'grupo:Imprimir', 'edit', 'cancel'])
-        ->and(visualFlatActionOrder($actions[3]->getActions()))->toBe([
+    expect(visualActionOrder($actions))->toBe(['backToListing', 'markAsPaid', 'sendEmail', 'sendWhatsApp', 'grupo:Imprimir', 'edit', 'cancel'])
+        ->and(visualFlatActionOrder($actions[4]->getActions()))->toBe([
             'printReceiptFull', 'printReceiptAssociation', 'printReceiptMember', 'printRefundReceipt', 'printPendingNotice',
         ]);
 });
@@ -152,8 +152,8 @@ test('la ficha de inscripción sitúa confirmar antes de imprimir, editar y canc
 
     $actions = visualHeaderActions(ViewRegistration::class, ['record' => $registration->id]);
 
-    expect(visualActionOrder($actions))->toBe(['backToListing', 'confirm', 'grupo:Imprimir', 'edit', 'cancel'])
-        ->and(visualFlatActionOrder($actions[2]->getActions()))->toBe([
+    expect(visualActionOrder($actions))->toBe(['backToListing', 'confirm', 'sendWhatsApp', 'grupo:Imprimir', 'edit', 'cancel'])
+        ->and(visualFlatActionOrder($actions[3]->getActions()))->toBe([
             'printReceiptFull', 'printReceiptAssociation', 'printReceiptMember', 'printRefundReceipt',
         ]);
 });
@@ -181,11 +181,11 @@ test('los menús de registros conservan sus acciones en el orden común', functi
 })->with([
     'socios' => [ListMembers::class, ['view', 'pasarASocio', 'sendWhatsApp', 'edit']],
     'cuotas' => [ListQuotas::class, [
-        'view', 'markAsPaid', 'sendEmail', 'printReceiptFull', 'printReceiptAssociation', 'printReceiptMember',
+        'view', 'markAsPaid', 'sendEmail', 'sendWhatsApp', 'printReceiptFull', 'printReceiptAssociation', 'printReceiptMember',
         'printRefundReceipt', 'printPendingNotice', 'edit', 'cancel',
     ]],
     'inscripciones' => [ListRegistrations::class, [
-        'view', 'confirm', 'printReceiptFull', 'printReceiptAssociation', 'printReceiptMember', 'printRefundReceipt', 'edit', 'cancel',
+        'view', 'confirm', 'sendWhatsApp', 'printReceiptFull', 'printReceiptAssociation', 'printReceiptMember', 'printRefundReceipt', 'edit', 'cancel',
     ]],
     'transacciones' => [ListTransactions::class, [
         'view', 'viewRelatedTransaction', 'printReceiptFull', 'printReceiptAssociation', 'printReceiptRecipient', 'edit',
@@ -201,9 +201,9 @@ test('las relaciones de socios ordenan consultar, comunicar, imprimir y editar',
     ])->instance();
     $quotaActions = $quotaManager->getTable()->getRecordActions();
 
-    expect(visualActionOrder($quotaActions))->toBe(['view', 'sendEmail', 'grupo:Imprimir', 'edit'])
+    expect(visualActionOrder($quotaActions))->toBe(['view', 'sendEmail', 'sendWhatsApp', 'grupo:Imprimir', 'edit'])
         ->and(visualFlatActionOrder($quotaActions))->toBe([
-            'view', 'sendEmail', 'printReceiptFull', 'printReceiptAssociation', 'printReceiptMember',
+            'view', 'sendEmail', 'sendWhatsApp', 'printReceiptFull', 'printReceiptAssociation', 'printReceiptMember',
             'printRefundReceipt', 'printRefundReceiptAssociation', 'printRefundReceiptMember', 'printPendingNotice', 'edit',
         ]);
 
@@ -213,9 +213,9 @@ test('las relaciones de socios ordenan consultar, comunicar, imprimir y editar',
     ])->instance();
     $registrationActions = $registrationManager->getTable()->getRecordActions();
 
-    expect(visualActionOrder($registrationActions))->toBe(['view', 'grupo:Imprimir', 'edit'])
+    expect(visualActionOrder($registrationActions))->toBe(['view', 'sendWhatsApp', 'grupo:Imprimir', 'edit'])
         ->and(visualFlatActionOrder($registrationActions))->toBe([
-            'view', 'printReceiptFull', 'printReceiptAssociation', 'printReceiptParticipant',
+            'view', 'sendWhatsApp', 'printReceiptFull', 'printReceiptAssociation', 'printReceiptParticipant',
             'printRefundReceipt', 'printRefundReceiptAssociation', 'printRefundReceiptParticipant', 'edit',
         ]);
 });

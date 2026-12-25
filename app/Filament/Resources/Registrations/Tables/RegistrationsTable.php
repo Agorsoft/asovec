@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Registrations\Tables;
 use App\Enums\EventStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\RegistrationStatus;
+use App\Filament\Actions\WhatsAppRecordAction;
 use App\Filament\Resources\Registrations\RegistrationResource;
 use App\Models\Association;
 use App\Models\Member;
@@ -184,6 +185,7 @@ class RegistrationsTable
                                 ])
                                 ->send();
                         }),
+                    WhatsAppRecordAction::make(),
                     Action::make('printReceiptFull')
                         ->label('Recibo completo')
                         ->icon('heroicon-o-document-duplicate')

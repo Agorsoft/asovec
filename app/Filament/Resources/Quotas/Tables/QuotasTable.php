@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Quotas\Tables;
 use App\Enums\PaymentMethod;
 use App\Enums\PdfEngine;
 use App\Enums\QuotaStatus;
+use App\Filament\Actions\WhatsAppRecordAction;
 use App\Jobs\SendQuotaNoticesJob;
 use App\Mail\QuotaMemberReceiptMail;
 use App\Mail\QuotaPendingNoticeMail;
@@ -572,6 +573,7 @@ class QuotasTable
                                 ->body('Se ha enviado el email a '.$memberEmail)
                                 ->send();
                         }),
+                    WhatsAppRecordAction::make(),
                     Action::make('printReceiptFull')
                         ->label('Recibo completo')
                         ->icon('heroicon-o-document-duplicate')

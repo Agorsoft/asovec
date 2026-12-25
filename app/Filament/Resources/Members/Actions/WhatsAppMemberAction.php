@@ -70,21 +70,35 @@ final class WhatsAppMemberAction
             });
     }
 
-    public static function preparedNotification(string $ticket, string $recipientPhone): Notification
+    public static function preparedNotification(string $ticket, string $recipientPhone, ?array $document = null): Notification
     {
+        $actions = [
+            Action::make('openWhatsApp')
+                ->label('Abrir WhatsApp')
+                ->color('success')
+                ->button()
+                ->url(route('members.whatsapp.open', ['ticket' => $ticket]), shouldOpenInNewTab: true)
+                ->extraAttributes(['rel' => 'noopener noreferrer'])
+                ->close(),
+        ];
+
+        $body = 'Destinatario: +'.$recipientPhone.'. Abre WhatsApp en otra pestaña para revisar y enviar el mensaje. El enlace caduca en 5 minutos.';
+
+        if ($document !== null) {
+            $body .= ' Si quieres enviar el documento, abre y descarga primero el PDF y adjúntalo manualmente en WhatsApp.';
+            array_unshift($actions, Action::make('openWhatsAppDocument')
+                ->label($document['label'])
+                ->color('gray')
+                ->button()
+                ->url($document['url'], shouldOpenInNewTab: true)
+                ->extraAttributes(['rel' => 'noopener noreferrer']));
+        }
+
         return Notification::make()
             ->success()
             ->title('Mensaje preparado')
-            ->body('Destinatario: +'.$recipientPhone.'. Abre WhatsApp en otra pestaña para revisar y enviar el mensaje. El enlace caduca en 5 minutos.')
+            ->body($body)
             ->persistent()
-            ->actions([
-                Action::make('openWhatsApp')
-                    ->label('Abrir WhatsApp')
-                    ->color('success')
-                    ->button()
-                    ->url(route('members.whatsapp.open', ['ticket' => $ticket]), shouldOpenInNewTab: true)
-                    ->extraAttributes(['rel' => 'noopener noreferrer'])
-                    ->close(),
-            ]);
+            ->actions($actions);
     }
 }

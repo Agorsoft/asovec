@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Quotas\Pages;
 use App\Enums\PaymentMethod;
 use App\Enums\PdfEngine;
 use App\Enums\QuotaStatus;
+use App\Filament\Actions\WhatsAppRecordAction;
 use App\Filament\Resources\Quotas\QuotaResource;
 use App\Mail\QuotaMemberReceiptMail;
 use App\Mail\QuotaPendingNoticeMail;
@@ -154,6 +155,8 @@ class ViewQuota extends ViewRecord
                         ->body('Se ha enviado el email a '.$memberEmail)
                         ->send();
                 }),
+            WhatsAppRecordAction::make()
+                ->record(fn () => $this->getRecord()),
             ActionGroup::make([
                 Action::make('printReceiptFull')
                     ->label('Recibo completo')

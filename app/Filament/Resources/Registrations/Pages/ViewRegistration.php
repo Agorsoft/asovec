@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Registrations\Pages;
 
 use App\Enums\PaymentMethod;
 use App\Enums\RegistrationStatus;
+use App\Filament\Actions\WhatsAppRecordAction;
 use App\Filament\Resources\Registrations\RegistrationResource;
 use App\Models\Association;
 use Filament\Actions\Action;
@@ -69,6 +70,8 @@ class ViewRegistration extends ViewRecord
                         ])
                         ->send();
                 }),
+            WhatsAppRecordAction::make()
+                ->record(fn () => $this->getRecord()),
             ActionGroup::make([
                 Action::make('printReceiptFull')
                     ->label('Recibo completo')

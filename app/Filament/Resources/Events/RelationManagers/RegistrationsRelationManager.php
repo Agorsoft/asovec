@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Events\RelationManagers;
 use App\Enums\EventType;
 use App\Enums\RegistrationStatus;
 use App\Enums\RegistrationType;
+use App\Filament\Actions\WhatsAppRecordAction;
 use App\Filament\Resources\Events\EventResource;
 use App\Filament\Resources\Registrations\RegistrationResource;
 use App\Models\Member;
@@ -262,6 +263,7 @@ class RegistrationsRelationManager extends RelationManager
             ->summaries(pageCondition: false, allTableCondition: true)
             ->recordActions([
                 ViewAction::make(),
+                WhatsAppRecordAction::make(),
                 EditAction::make()->url(fn (Registration $record): ?string => $record->isVentaEspecial() ? RegistrationResource::getUrl('edit', ['record' => $record]) : null)
                     ->visible(fn (Registration $record): bool => RegistrationResource::canEdit($record)),
             ]);
