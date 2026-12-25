@@ -47,6 +47,23 @@ final class WhatsAppOpenTicket
         ];
     }
 
+    public static function issueForSelection(?User $user, Member $record, array $filters, mixed $previewPhone, mixed $message, string $session): ?string
+    {
+        $query = WhatsAppCenter::query($user, $filters);
+
+        if ($query === null
+            || ! $query->whereKey($record->getKey())->exists()
+            || $session === ''
+            || WhatsAppCommunication::prepareLink($user, $record, $previewPhone, $message) === null) {
+            return null;
+        }
+
+        return self::encrypt($user, $record, $previewPhone, $message, $session, [
+            'type' => 'selection',
+            'filters' => $filters,
+        ]);
+    }
+
     private static function encrypt(User $user, Member $record, string $phone, string $message, string $session, ?array $context = null): string
     {
         // Do not store plaintext messages or phone numbers in local links or draft records.
@@ -89,7 +106,13 @@ final class WhatsAppOpenTicket
 
         $scope = $data['context'] ?? null;
 
-        if ($scope !== null) {
+        if (is_array($scope) && ($scope['type'] ?? null) === 'selection') {
+            $query = WhatsAppCenter::query($user, $scope['filters'] ?? null);
+
+            if ($query === null || ! $query->whereKey($data['member'])->exists()) {
+                return null;
+            }
+        } elseif ($scope !== null) {
             if (! is_array($scope)
                 || ! is_int($scope['id'] ?? null)
                 || $scope['id'] <= 0
