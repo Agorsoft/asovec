@@ -10,6 +10,7 @@ use App\Models\Quota;
 use App\Services\AssociationClock;
 use App\Services\QuotaPeriodService;
 use App\Services\QuotaTypeResolver;
+use App\Support\MemberPhoto;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
@@ -53,8 +54,23 @@ class EditMember extends EditRecord
             ->send();
     }
 
+    protected function mutateFormDataBeforeFill(array $data): array
+    {
+        if ($this->record->isSocio() && filled($this->record->photo_path) && MemberPhoto::path($this->record) === null) {
+            // An obsolete reference must not become an existing upload in the browser.
+            $data['photo_path'] = null;
+        }
+
+        return $data;
+    }
+
     protected function mutateFormDataBeforeSave(array $data): array
     {
+        if ($this->record->isSocio() && blank($data['photo_path'] ?? null) && filled($this->record->photo_path) && MemberPhoto::path($this->record) === null) {
+            // Keep the unresolved reference for diagnostics unless a new photo replaces it.
+            unset($data['photo_path']);
+        }
+
         // Capture whether any opt-in is being newly activated before the record is updated.
         $this->optInNewlyActivated =
             (! $this->record->whatsapp_opt_in && (bool) ($data['whatsapp_opt_in'] ?? false)) ||
