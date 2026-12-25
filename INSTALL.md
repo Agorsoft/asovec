@@ -74,6 +74,8 @@ php artisan serve --host=127.0.0.1 --port=8126 --no-reload
 
 La opción `--no-reload` evita que la escritura de `.env` por el asistente provoque la interrupción de la petición. El servidor de desarrollo sin esa opción reinició el proceso durante la prueba, dejando las tablas creadas pero no el administrador. No utilizar el servidor integrado de desarrollo como servidor de producción.
 
+Si después de completar el asistente con `--no-reload` vuelve a aparecer la pantalla de instalación, comprobar primero que `APP_INSTALLED=true`, las 28 migraciones están aplicadas y el administrador existe. Si es así, detener el servidor de desarrollo y arrancarlo nuevamente para que recoja la configuración actualizada. No repetir la instalación.
+
 ## Actualizar una instalación existente a 1.7.0
 
 El punto de partida recomendado es AsoVec 1.6.2 con sus 26 migraciones aplicadas, recursos públicos accesibles y fotografías privadas verificadas. Si se parte de una versión anterior, actualizar primero a esa referencia y completar las comprobaciones correspondientes; consultar su historial en `CHANGELOG.md`.
