@@ -47,7 +47,12 @@ final class DatabaseRestore
     /** Allow known schema-compatible upgrades only; retain signed schema/migrations/target checks. */
     public static function compatibleVersion(?string $backup, ?string $installed): bool
     {
-        return $backup !== null && ($backup === $installed || ($backup === '1.5.0' && $installed === '1.5.1') || ($installed === '1.6.0' && in_array($backup, ['1.5.0', '1.5.1'], true)) || ($installed === '1.6.1' && in_array($backup, ['1.5.0', '1.5.1', '1.6.0'], true)) || ($installed === '1.6.2' && in_array($backup, ['1.5.0', '1.5.1', '1.6.0', '1.6.1'], true)));
+        return $backup !== null && ($backup === $installed
+            || ($backup === '1.5.0' && $installed === '1.5.1')
+            || ($installed === '1.6.0' && in_array($backup, ['1.5.0', '1.5.1'], true))
+            || ($installed === '1.6.1' && in_array($backup, ['1.5.0', '1.5.1', '1.6.0'], true))
+            || ($installed === '1.6.2' && in_array($backup, ['1.5.0', '1.5.1', '1.6.0', '1.6.1'], true))
+            || ($backup === '1.7.0' && $installed === '1.8.0'));
     }
 
     private function assertSchema(DatabaseNativeConnection $target, array $data): void

@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Services\Licensing\LicenseDomain;
+use App\Services\Licensing\LicenseVerifier;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
@@ -12,13 +14,23 @@ use Illuminate\Support\Facades\Hash;
 
 class InstallerController extends Controller
 {
-    public function show()
+    private function checkLicenseEnvironment(Request $request): void
     {
+        abort_unless(LicenseVerifier::supported(), 503, 'PHP web necesita Sodium con soporte Ed25519 para validar las licencias de AsoVec.');
+        abort_if(LicenseDomain::fromUrl($request->getSchemeAndHttpHost()) === null, 400, 'Abre el instalador mediante un nombre de dominio válido (por ejemplo asovec.test), no localhost ni una dirección IP.');
+    }
+
+    public function show(Request $request)
+    {
+        $this->checkLicenseEnvironment($request);
+
         return view('install');
     }
 
     public function store(Request $request)
     {
+        $this->checkLicenseEnvironment($request);
+
         $data = $request->validate([
             'DB_CONNECTION' => 'required|string',
             'DB_HOST' => 'required|string',

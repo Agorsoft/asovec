@@ -32,7 +32,9 @@ class RegistrationResource extends Resource
 
     protected static ?string $navigationLabel = 'Inscripciones';
 
-    protected static string|UnitEnum|null $navigationGroup = 'Gestión de Eventos';
+    protected static string|UnitEnum|null $navigationGroup = 'Eventos y ventas';
+
+    protected static ?int $navigationSort = 20;
 
     public static function form(Schema $schema): Schema
     {

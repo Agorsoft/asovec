@@ -24,11 +24,11 @@ class GenerateDocumentPage extends Page implements HasForms
     use InteractsWithForms;
 
     // protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedDocumentArrowDown;
-    protected static ?string $navigationLabel = 'Imprimir plantilla';
+    protected static ?string $navigationLabel = 'Generar documentos';
 
     protected static ?string $title = 'Generar documento desde plantilla';
 
-    protected static UnitEnum|string|null $navigationGroup = 'Reportes';
+    protected static UnitEnum|string|null $navigationGroup = 'Documentación';
 
     protected static ?int $navigationSort = 35;
 

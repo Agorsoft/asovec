@@ -18,11 +18,11 @@ class PrintConsentPage extends Page implements HasForms
 {
     use InteractsWithForms;
 
-    protected static ?string $navigationLabel = 'Imprimir consentimiento';
+    protected static ?string $navigationLabel = 'Consentimientos';
 
     protected static ?string $title = 'Imprimir hoja de consentimiento';
 
-    protected static UnitEnum|string|null $navigationGroup = 'Reportes';
+    protected static UnitEnum|string|null $navigationGroup = 'Documentación';
 
     protected static ?int $navigationSort = 40;
 

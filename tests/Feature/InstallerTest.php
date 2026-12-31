@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 uses(RefreshDatabase::class);
 
@@ -38,10 +39,29 @@ class TestableInstallerController extends InstallerController
 
 test('show renderiza la vista de instalación', function () {
     $controller = new TestableInstallerController;
-    $view = $controller->show();
+    $view = $controller->show(Request::create('https://asovec-install.test/install'));
 
     expect($view->name())->toBe('install');
 });
+
+test('la instalación exige un dominio que pueda recibir licencia antes de escribir datos', function (string $url) {
+    $controller = new TestableInstallerController;
+    $count = DB::table('users')->count();
+
+    foreach (['show' => 'GET', 'store' => 'POST'] as $action => $method) {
+        $request = Request::create($url, $method);
+        try {
+            $controller->{$action}($request);
+            $this->fail('Se esperaba el rechazo del dominio no apto para licencia.');
+        } catch (HttpException $e) {
+            expect($e->getStatusCode())->toBe(400)
+                ->and($e->getMessage())->toContain('nombre de dominio válido');
+        }
+    }
+
+    expect(DB::table('users')->count())->toBe($count)
+        ->and(config('database.default'))->toBe($this->originalDbDefault);
+})->with(['http://localhost:8126/install', 'http://127.0.0.1:8126/install']);
 
 // ---------------------------------------------------------------------------
 // store() – validación
@@ -49,7 +69,7 @@ test('show renderiza la vista de instalación', function () {
 
 test('store rechaza una petición vacía con errores de validación', function () {
     $controller = new TestableInstallerController;
-    $request = new Request;
+    $request = Request::create('https://asovec-install.test/install', 'POST');
     $request->replace([]);
 
     expect(fn () => $controller->store($request))
@@ -58,7 +78,7 @@ test('store rechaza una petición vacía con errores de validación', function (
 
 test('store valida los campos de conexión y del administrador', function () {
     $controller = new TestableInstallerController;
-    $request = new Request;
+    $request = Request::create('https://asovec-install.test/install', 'POST');
     $request->replace([
         'DB_CONNECTION' => 'sqlite',   // conexión presente
         // resto de campos ausentes
@@ -85,7 +105,7 @@ test('store valida los campos de conexión y del administrador', function () {
 
 test('store devuelve error cuando la conexión a la base de datos falla', function () {
     $controller = new TestableInstallerController;
-    $request = new Request;
+    $request = Request::create('https://asovec-install.test/install', 'POST');
     $request->replace([
         'DB_CONNECTION' => 'mysql',
         'DB_HOST' => '127.0.0.1',
@@ -117,7 +137,7 @@ test('store devuelve error cuando la conexión a la base de datos falla', functi
 test('store crea el usuario administrador con is_admin true', function () {
     $controller = new TestableInstallerController;
 
-    $request = new Request;
+    $request = Request::create('https://asovec-install.test/install', 'POST');
     $request->replace([
         'DB_CONNECTION' => 'sqlite',
         'DB_HOST' => 'localhost',
@@ -143,7 +163,7 @@ test('store crea el usuario administrador con is_admin true', function () {
 test('store redirige a home tras la instalación correcta', function () {
     $controller = new TestableInstallerController;
 
-    $request = new Request;
+    $request = Request::create('https://asovec-install.test/install', 'POST');
     $request->replace([
         'DB_CONNECTION' => 'sqlite',
         'DB_HOST' => 'localhost',

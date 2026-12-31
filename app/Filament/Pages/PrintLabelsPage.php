@@ -26,11 +26,11 @@ class PrintLabelsPage extends Page implements HasForms
     use InteractsWithForms;
 
     // protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedPrinter;
-    protected static ?string $navigationLabel = 'Imprimir etiquetas';
+    protected static ?string $navigationLabel = 'Etiquetas postales';
 
     protected static ?string $title = 'Imprimir etiquetas postales';
 
-    protected static UnitEnum|string|null $navigationGroup = 'Reportes';
+    protected static UnitEnum|string|null $navigationGroup = 'Documentación';
 
     protected static ?int $navigationSort = 30;
 

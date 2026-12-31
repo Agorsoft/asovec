@@ -2,8 +2,10 @@
 
 namespace App\Http\Middleware;
 
+use App\Filament\Pages\HelpPage;
 use App\Models\Association;
 use Closure;
+use Filament\Facades\Filament;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -28,6 +30,10 @@ class RedirectToAssociationSetup
         $routeName = (string) ($request->route()?->getName() ?? '');
 
         if (str_starts_with($routeName, 'filament.admin.auth.')) {
+            return $next($request);
+        }
+
+        if (in_array($routeName, [...RequireValidLicense::recoveryPanelRoutes(), HelpPage::getRouteName(Filament::getPanel('admin'))], true)) {
             return $next($request);
         }
 

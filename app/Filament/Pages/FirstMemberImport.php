@@ -25,11 +25,13 @@ class FirstMemberImport extends Page implements HasForms
     use InteractsWithForms;
 
     // protected static BackedEnum|string|null $navigationIcon = Heroicon::ArrowDownTray;
-    protected static ?string $navigationLabel = 'Primera Importación';
+    protected static ?string $navigationLabel = 'Primera importación';
 
     protected static ?string $title = 'Importar Socios';
 
-    protected static UnitEnum|string|null $navigationGroup = 'Gestión de Socios';
+    protected static UnitEnum|string|null $navigationGroup = 'Socios y cuotas';
+
+    protected static ?int $navigationSort = 30;
 
     protected string $view = 'filament.pages.first-member-import';
 

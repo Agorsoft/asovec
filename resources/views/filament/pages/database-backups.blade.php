@@ -1,12 +1,8 @@
 <x-filament-panels::page>
+    @include('filament.components.file-picker-styles')
     <style>
             .asovec-external-picker > summary { cursor:pointer; font-weight:600; padding:.75rem 1rem; border:1px solid rgba(128,128,128,.65); border-radius:.5rem; background:rgba(128,128,128,.08); }
             .asovec-external-picker > summary:hover { background:rgba(128,128,128,.16); }
-            .asovec-external-picker > summary:focus-visible, .asovec-external-picker input[type=file]:focus-visible { outline:2px solid currentColor; outline-offset:3px; }
-            .asovec-external-picker input[type=file] { display:block; width:100%; min-width:0; max-width:100%; padding:.375rem; border:1px solid rgba(128,128,128,.65); border-radius:.5rem; cursor:pointer; color:inherit; }
-            .asovec-external-picker input[type=file]::file-selector-button { cursor:pointer; font:inherit; font-weight:600; color:inherit; background:rgba(128,128,128,.14); border:1px solid rgba(128,128,128,.65); border-radius:.375rem; padding:.45rem .75rem; margin-inline-end:.65rem; }
-            .asovec-external-picker input[type=file]::file-selector-button:hover { background:rgba(128,128,128,.24); }
-            .asovec-external-picker input[type=file]:disabled, .asovec-external-picker input[type=file]:disabled::file-selector-button { cursor:not-allowed; opacity:.65; }
         .asovec-external-picker > summary:focus-visible, .asovec-external-picker input[type=password]:focus-visible, .asovec-external-picker input[type=checkbox]:focus-visible { outline:2px solid currentColor; outline-offset:3px; }
         .asovec-full-form { display:grid; gap:.75rem; min-width:0; margin-top:.75rem; }
         .asovec-full-form label:not(.asovec-full-check) { display:grid; gap:.25rem; min-width:0; }

@@ -91,14 +91,20 @@ final class ExternalSqlBackup
         }
     }
 
+    /** Known forward upgrades without changes to the logical schema. */
+    public static function compatibleVersion(?string $backup, ?string $installed): bool
+    {
+        return $backup !== null && ($backup === $installed
+            || ($backup === '1.6.1' && $installed === '1.6.2')
+            || ($backup === '1.7.0' && $installed === '1.8.0'));
+    }
+
     private function compatible(array $data, array $schema): array
     {
         $external = $data['external_sql'] ?? null;
         $sourceVersion = $data['app_version'] ?? null;
         $installedVersion = AppVersion::installed();
-        // 1.6.2 consolidates the audited 1.6.1 changes without changing the logical schema.
-        $compatibleVersion = is_string($sourceVersion) && ($sourceVersion === $installedVersion
-            || ($sourceVersion === '1.6.1' && $installedVersion === '1.6.2'));
+        $compatibleVersion = is_string($sourceVersion) && self::compatibleVersion($sourceVersion, $installedVersion);
         if (($data['supported'] ?? false) !== true || ! $compatibleVersion || ! is_array($external) || ($external['format'] ?? null) !== 1) {
             throw new BackupSafetyException('Se requiere una copia SQL de una versión compatible de AsoVec y su manifiesto de compatibilidad externa. Las copias anteriores conservan su restauración local.');
         }

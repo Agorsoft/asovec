@@ -14,9 +14,9 @@ class EnvironmentDiagnosticsPage extends Page
 
     protected static ?string $title = 'Diagnóstico del entorno';
 
-    protected static string|UnitEnum|null $navigationGroup = 'Configuración';
+    protected static string|UnitEnum|null $navigationGroup = 'Administración del sistema';
 
-    protected static ?int $navigationSort = 91;
+    protected static ?int $navigationSort = 40;
 
     protected string $view = 'filament.pages.environment-diagnostics';
 
