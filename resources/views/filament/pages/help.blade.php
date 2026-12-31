@@ -12,7 +12,7 @@
                 <li><a href="#eventos" class="hover:underline">Gestión de eventos</a></li>
                 <li><a href="#inscripciones" class="hover:underline">Inscripciones</a></li>
                 <li><a href="#contabilidad" class="hover:underline">Contabilidad</a></li>
-                <li><a href="#reportes" class="hover:underline">Reportes</a></li>
+                <li><a href="#reportes" class="hover:underline">Documentación</a></li>
                 <li><a href="#configuracion" class="hover:underline">Configuración</a></li>
             </ol>
         </div>
@@ -29,12 +29,16 @@
             </p>
             <p>La aplicación está organizada en las siguientes secciones principales accesibles desde el menú lateral:</p>
             <ul>
-                <li><strong>Gestión de Socios</strong> — Socios, cuotas y primera importación.</li>
-                <li><strong>Gestión de Eventos</strong> — Eventos e inscripciones.</li>
+                <li><strong>Inicio</strong> — Panel principal.</li>
+                <li><strong>Socios y cuotas</strong> — Socios y no socios, cuotas y primera importación si no hay socios registrados.</li>
+                <li><strong>Eventos y ventas</strong> — Eventos, ventas e inscripciones.</li>
                 <li><strong>Contabilidad</strong> — Registro de transacciones.</li>
-                <li><strong>Reportes</strong> — Impresión de etiquetas y generación de documentos.</li>
-                <li><strong>Configuración</strong> — Datos de la asociación, tipos de cuota y plantillas.</li>
+                <li><strong>Comunicaciones</strong> — Centro de comunicaciones por WhatsApp.</li>
+                <li><strong>Documentación</strong> — Etiquetas postales, generación de documentos y consentimientos.</li>
+                <li><strong>Configuración</strong> — Asociación, tipos de cuota y plantillas.</li>
+                <li><strong>Administración del sistema</strong> — Usuarios y permisos, copias de seguridad y diagnóstico del entorno.</li>
             </ul>
+            <p>Las opciones visibles dependen de los permisos del usuario. Actualizar y Ayuda siguen disponibles en el menú superior de usuario según los permisos correspondientes.</p>
         </section>
 
         {{-- 2. PRIMEROS PASOS --}}
@@ -74,7 +78,7 @@
             <h3 class="text-lg font-semibold mt-4">2.3 Importar socios existentes</h3>
             <p>
                 Si la asociación ya tiene socios en un sistema anterior, utilice
-                <strong>Gestión de Socios → Primera Importación</strong> para cargar un fichero CSV con todos los socios
+                <strong>Socios y cuotas → Primera importación</strong> para cargar un fichero CSV con todos los socios
                 de forma masiva. Descargue primero la plantilla de ejemplo para conocer el formato exacto de cada columna.
             </p>
         </section>
@@ -85,7 +89,7 @@
                 3. Gestión de socios
             </h2>
             <p>
-                La sección <strong>Gestión de Socios → Socios</strong> centraliza toda la información relativa a las
+                La sección <strong>Socios y cuotas → Socios y no socios</strong> centraliza toda la información relativa a las
                 personas vinculadas a la asociación.
             </p>
 
@@ -178,7 +182,7 @@
             </h2>
             <p>
                 Las cuotas representan los pagos periódicos que deben realizar los socios activos.
-                Se gestionan desde <strong>Gestión de Socios → Cuotas</strong>.
+                Se gestionan desde <strong>Socios y cuotas → Cuotas</strong>.
             </p>
 
             <h3 class="text-lg font-semibold mt-4">4.1 Generación de cuotas</h3>
@@ -233,7 +237,7 @@
             <p>
                 Los eventos permiten organizar actividades de la asociación (excursiones, cenas, asambleas, etc.)
                 y gestionar las inscripciones de socios y acompañantes.
-                Se accede desde <strong>Gestión de Eventos → Eventos</strong>.
+                Se accede desde <strong>Eventos y ventas → Eventos</strong>.
             </p>
 
             <h3 class="text-lg font-semibold mt-4">5.1 Crear un evento</h3>
@@ -270,7 +274,7 @@
                 6. Inscripciones
             </h2>
             <p>
-                Las inscripciones se gestionan desde <strong>Gestión de Eventos → Inscripciones</strong>
+                Las inscripciones se gestionan desde <strong>Eventos y ventas → Inscripciones</strong>
                 o directamente desde la ficha de un evento (pestaña <em>Inscripciones</em>).
             </p>
 
@@ -349,12 +353,12 @@
         {{-- 8. REPORTES --}}
         <section id="reportes">
             <h2 class="text-xl font-bold text-gray-800 dark:text-gray-100 border-b border-gray-200 dark:border-gray-700 pb-2">
-                8. Reportes
+                8. Documentación
             </h2>
 
             <h3 class="text-lg font-semibold mt-4">8.1 Imprimir etiquetas postales</h3>
             <p>
-                Acceda a <strong>Reportes → Imprimir etiquetas</strong> para generar un PDF con etiquetas
+                Acceda a <strong>Documentación → Etiquetas postales</strong> para generar un PDF con etiquetas
                 postales de los socios seleccionados. Opciones disponibles:
             </p>
             <ul>
@@ -367,7 +371,7 @@
 
             <h3 class="text-lg font-semibold mt-4">8.2 Generar documentos desde plantilla</h3>
             <p>
-                Acceda a <strong>Reportes → Imprimir plantilla</strong> para generar documentos Word (DOCX)
+                Acceda a <strong>Documentación → Generar documentos</strong> para generar documentos Word (DOCX)
                 personalizados para uno o varios socios. Funciona así:
             </p>
             <ol>
@@ -385,7 +389,7 @@
 
             <h3 class="text-lg font-semibold mt-4">9.1 Plantillas de documentos</h3>
             <p>
-                En <strong>Configuración → Plantillas de documentos</strong> puede subir y gestionar
+                En <strong>Configuración → Plantillas → Plantillas de documentos</strong> puede subir y gestionar
                 plantillas Word (DOCX) que se usarán para generar documentos personalizados para los socios.
             </p>
             <p>
@@ -410,7 +414,7 @@
 
             <h3 class="text-lg font-semibold mt-4">9.2 Plantillas de etiquetas</h3>
             <p>
-                En <strong>Configuración → Plantillas de etiquetas</strong> se configuran los formatos
+                En <strong>Configuración → Plantillas → Plantillas de etiquetas</strong> se configuran los formatos
                 físicos de hojas de etiquetas compatibles (marca, modelo, dimensiones, márgenes,
                 número de columnas y filas, etc.). Puede crear plantillas personalizadas si su
                 formato de etiqueta no está disponible de serie.

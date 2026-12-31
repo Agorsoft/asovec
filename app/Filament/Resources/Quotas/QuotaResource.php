@@ -32,7 +32,9 @@ class QuotaResource extends Resource
 
     protected static ?string $navigationLabel = 'Cuotas';
 
-    protected static string|UnitEnum|null $navigationGroup = 'Gestión de Socios';
+    protected static string|UnitEnum|null $navigationGroup = 'Socios y cuotas';
+
+    protected static ?int $navigationSort = 20;
 
     public static function canDeleteAny(): bool
     {

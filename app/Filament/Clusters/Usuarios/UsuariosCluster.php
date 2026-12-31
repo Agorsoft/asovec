@@ -11,9 +11,9 @@ class UsuariosCluster extends Cluster
 {
     // protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedUsers;
 
-    protected static ?string $navigationLabel = 'Usuarios';
+    protected static ?string $navigationLabel = 'Usuarios y permisos';
 
-    protected static string|UnitEnum|null $navigationGroup = 'Configuración';
+    protected static string|UnitEnum|null $navigationGroup = 'Administración del sistema';
 
     protected static ?int $navigationSort = 10;
 }

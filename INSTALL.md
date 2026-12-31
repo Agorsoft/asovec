@@ -1,17 +1,17 @@
-# Instalar y actualizar AsoVec 1.7.0
+# Instalar y actualizar AsoVec 1.8.0
 
 ## Elegir el procedimiento correcto
 
-- **Instalación nueva:** descargar el código completo (repositorio o archivo de código de la versión), preparar una base de datos vacía y ejecutar `php install.php`. El asistente web realiza las migraciones y crea el administrador.
+- **Instalación nueva:** descargar el código completo (repositorio o archivo de código de la versión), preparar una base de datos vacía y ejecutar `php install.php`. El asistente web realiza las migraciones y crea el administrador; después se activa la licencia antes de configurar la asociación.
 - **Actualizar una instalación existente:** utilizar el actualizador de AsoVec y un paquete de actualización de confianza. No utilizar el instalador de primera instalación ni sobrescribir el `.env` existente.
 - **Restaurar o trasladar datos:** utilizar las funciones autenticadas de copias de seguridad e importación disponibles en AsoVec. No confundir los ZIP de código con los ZIP de copia completa de datos.
 
 ## Requisitos
 
-- Linux o macOS; PHP CLI y PHP web 8.4 o 8.5, con las extensiones declaradas en `composer.lock` y `pdo_mysql`. Comprobar también las extensiones requeridas por las funciones opcionales que se vayan a utilizar, como las copias completas cifradas.
+- Linux o macOS; PHP CLI y PHP web 8.4 o 8.5, con las extensiones declaradas en `composer.lock` y `pdo_mysql`. **Sodium con soporte Ed25519 es obligatorio tanto en PHP CLI como en PHP web.** Comprobar también las extensiones requeridas por las funciones opcionales que se vayan a utilizar, como las copias completas cifradas.
 - Composer 2, acceso a las dependencias y permisos de escritura en el proyecto, `storage` y `bootstrap/cache`. No ejecutar como root salvo necesidad justificada del administrador del sistema.
 - MySQL o MariaDB y una base de datos vacía para la primera instalación, con un usuario autorizado sobre ella.
-- Dominio con HTTPS y raíz documental en `public/`. Antes de abrir el asistente en un servidor público, restringir el acceso al administrador mediante el servidor web (por IP o autenticación temporal) hasta terminar la instalación. No exponer `.env`, `vendor` ni la raíz del proyecto.
+- Nombre de dominio (por ejemplo, `miasovec.ejemplo.com` o `asovec.test` en local), con HTTPS en producción y raíz documental en `public/`. No instalar mediante `localhost` ni una dirección IP: no son dominios aptos para la licencia. Antes de abrir el asistente en un servidor público, restringir el acceso al administrador mediante el servidor web (por IP o autenticación temporal) hasta terminar la instalación. No exponer `.env`, `vendor` ni la raíz del proyecto.
 - Node.js compatible con el proyecto y npm solo si faltan recursos frontend compilados o se solicita recompilarlos. El código validado incluye el manifiesto y sus recursos; Node 22 actualizado es una opción coherente con el entorno de desarrollo.
 
 ## Instalación nueva
@@ -26,10 +26,27 @@
    ```
 
 4. Cuando aparezca `PREPARACIÓN COMPLETADA`, abrir el dominio por HTTPS. El asistente web permitirá introducir la conexión MySQL/MariaDB y crear el administrador. No ejecutar `migrate` ni `db:seed` manualmente antes del asistente.
-5. Completar la configuración inicial de la asociación y comprobar el acceso al escritorio. Retirar la restricción temporal de acceso cuando la instalación haya finalizado correctamente.
-6. Configurar el planificador de Laravel y los servicios opcionales (correo, copias, etc.) según las necesidades de la asociación y las posibilidades del servidor.
+5. Iniciar sesión con el administrador creado. En **Administración del sistema → Licencia**, facilitar el dominio y el identificador de instalación al emisor autorizado. Recibir y activar el archivo `.avlic` o el código de licencia. La licencia puede ser temporal (habitualmente 15 días desde su emisión) o permanente.
+6. Completar la configuración inicial de la asociación y comprobar el acceso al escritorio. Retirar la restricción temporal de acceso cuando la instalación haya finalizado correctamente.
+7. Configurar el planificador de Laravel y los servicios opcionales (correo, copias, etc.) según las necesidades de la asociación y las posibilidades del servidor.
 
 El instalador crea `.env` con permisos restrictivos y una clave aleatoria de 32 bytes en formato Laravel. El asistente web conserva la responsabilidad de establecer la URL efectiva y las credenciales de base de datos. No modifica una clave existente. Verificar que PHP web puede leer `.env` y escribir en los directorios requeridos; en hosting compartido normalmente se ejecuta con el mismo usuario. No usar `chmod 777`.
+
+### Licencia y dominio
+
+La firma digital Ed25519 se comprueba localmente con la clave pública del emisor. AsoVec no necesita conectarse a un servicio de licencias. La clave privada y la herramienta de emisión no forman parte del código distribuido ni deben instalarse en el servidor de AsoVec.
+
+La licencia está vinculada al nombre de dominio exacto y al identificador de instalación. Se presenta la información de solicitud en la pantalla de licencia; no se necesita compartir `.env`, contraseñas ni datos de la asociación. En instalaciones nuevas no se crea la asociación hasta activar una licencia válida. Para comprobar el estado, sin mostrar el código firmado:
+
+```sh
+php artisan asovec:license:status
+```
+
+La caducidad de las licencias temporales se comprueba con el reloj del sistema en UTC; no depende de la zona horaria de la asociación. Mantener el reloj correcto. Una licencia permanente puede sustituir una temporal del mismo dominio e instalación sin modificar los datos. No hay revocación remota ni garantía absoluta frente a modificaciones deliberadas del código o del sistema local.
+
+Cuando no hay licencia válida, el administrador del sistema conserva el acceso a la activación, diagnóstico, copias y actualizador. Los módulos de gestión quedan bloqueados, incluidos sus accesos directos y las acciones Livewire. El bloqueo no borra los datos. El usuario ordinario debe contactar con su administrador.
+
+Los archivos de la instalación se guardan en `storage/app/asovec-licensing` (directorio `0700`; archivos de licencia `0600`). Conservarlos fuera de la raíz pública y del repositorio. Guardar una copia privada independiente para recuperar **esa misma instalación**. No copiar el identificador a otra instalación ni reponer un marcador temporal antiguo para ampliar el periodo de prueba. En un dominio nuevo se solicita una licencia nueva. No regenerar ni eliminar el identificador para resolver un error de activación.
 
 ### Zona horaria y fotografías
 
@@ -66,7 +83,7 @@ Windows nativo no está validado; los scripts actuales de Composer incluyen coma
 
 ### Instalación local de prueba
 
-Usar un directorio, dominio y base de datos distintos de cualquier instalación habitual. Con Valet se ha comprobado el recorrido completo bajo HTTPS. También se puede levantar un servidor local de pruebas limitado a la interfaz de bucle local, sin el reinicio automático al modificar `.env`:
+Usar un directorio, dominio y base de datos distintos de cualquier instalación habitual. Es preferible utilizar Herd o Valet con un dominio local `.test`. Si se utiliza el servidor integrado para pruebas, configurar previamente un nombre de dominio local que resuelva a `127.0.0.1`, por ejemplo `asovec-prueba.test`, y utilizar ese nombre en el navegador (por ejemplo `http://asovec-prueba.test:8126`). Se puede levantar el servidor limitado a la interfaz de bucle local, sin el reinicio automático al modificar `.env`:
 
 ```sh
 php artisan serve --host=127.0.0.1 --port=8126 --no-reload
@@ -76,15 +93,15 @@ La opción `--no-reload` evita que la escritura de `.env` por el asistente provo
 
 Si después de completar el asistente con `--no-reload` vuelve a aparecer la pantalla de instalación, comprobar primero que `APP_INSTALLED=true`, las 28 migraciones están aplicadas y el administrador existe. Si es así, detener el servidor de desarrollo y arrancarlo nuevamente para que recoja la configuración actualizada. No repetir la instalación.
 
-## Actualizar una instalación existente a 1.7.0
+## Actualizar una instalación existente a 1.8.0
 
-El punto de partida recomendado es AsoVec 1.6.2 con sus 26 migraciones aplicadas, recursos públicos accesibles y fotografías privadas verificadas. Si se parte de una versión anterior, actualizar primero a esa referencia y completar las comprobaciones correspondientes; consultar su historial en `CHANGELOG.md`.
+El punto de partida recomendado es AsoVec 1.7.0 con sus 28 migraciones aplicadas, recursos públicos accesibles y fotografías privadas verificadas. La 1.8.0 no añade migraciones ni tablas: las licencias se almacenan de forma privada fuera de la base de datos. Si se parte de una versión anterior, actualizar primero a esa referencia y completar las comprobaciones correspondientes; consultar su historial en `CHANGELOG.md`.
 
 ### Antes de actualizar
 
-1. Identificar la instalación y su base de datos; confirmar que se está operando en el destino correcto. Comprobar PHP CLI/web, Composer, extensiones y disponibilidad de las herramientas de copia del motor SQL usado.
+1. Identificar la instalación y su base de datos; confirmar que se está operando en el destino correcto. Comprobar PHP CLI/web, Composer, Sodium con soporte Ed25519 en ambos entornos y disponibilidad de las herramientas de copia del motor SQL usado. Acordar la emisión de la licencia de cada instalación antes de actualizar: al terminar, los módulos de gestión estarán bloqueados hasta activarla.
 2. Conservar fuera del directorio público una copia recuperable de los archivos, incluidos `.env`, código, recursos y almacenamiento, y del SQL. Verificar las copias; conservar también la clave `APP_KEY` de la instalación. No enviarla a terceros ni publicarla.
-3. Comprobar que la instalación 1.6.2 está íntegra: sin migraciones pendientes, duplicidades contables incompatibles ni relaciones huérfanas. Las anomalías deben resolverse con una revisión del historial, no mediante borrados o renumeraciones automáticos.
+3. Comprobar que la instalación 1.7.0 está íntegra: sin migraciones pendientes, duplicidades contables incompatibles ni relaciones huérfanas. Las anomalías deben resolverse con una revisión del historial, no mediante borrados o renumeraciones automáticos.
 4. Confirmar espacio disponible, permisos, ausencia de trabajos o restauraciones pendientes y una ventana de mantenimiento. Si el PHP CLI por defecto no coincide con el PHP web, seleccionar la ruta CLI correcta.
 5. Verificar la huella SHA-256 del paquete de actualización frente a la huella publicada por quien lo distribuye. Un ZIP de origen desconocido no debe ejecutarse.
 
@@ -92,14 +109,11 @@ El punto de partida recomendado es AsoVec 1.6.2 con sus 26 migraciones aplicadas
 
 Utilizar la opción de actualización de AsoVec, por archivo ZIP o URL HTTPS de confianza, con su huella. El actualizador validado realiza copia incremental, respaldo previo, mantenimiento, migraciones y limpieza de cachés; instala las dependencias cuando corresponde. No elimina archivos simplemente porque estén ausentes en un paquete parcial. No forzar que se omitan Composer o migraciones si son necesarios.
 
-Conservar el `.env` y los datos de la instalación. Las copias y preparaciones privadas tienen permisos restrictivos; los recursos estáticos públicos deben ser legibles para el servidor web. No aplicar permisos recursivos indiscriminados a todo el proyecto. El actualizador de esta versión normaliza temporalmente la máscara de creación durante la instalación de archivos y Composer y restaura la anterior después.
+Conservar el `.env` y los datos de la instalación. En actualizaciones posteriores a 1.8.0 conservar también `storage/app/asovec-licensing` y verificar el estado de licencia después de actualizar. Las copias y preparaciones privadas tienen permisos restrictivos; los recursos estáticos públicos deben ser legibles para el servidor web. No aplicar permisos recursivos indiscriminados a todo el proyecto. El actualizador de esta versión normaliza temporalmente la máscara de creación durante la instalación de archivos y Composer y restaura la anterior después.
 
-Tras el éxito, comprobar la versión 1.7.0, las 28 migraciones, acceso al panel, CSS/JavaScript, operaciones habituales, PDF y copias. Las dos migraciones nuevas respecto a 1.6.2 son:
+Tras el éxito, comprobar la versión 1.8.0, las 28 migraciones y la conservación de los datos. El administrador debe entrar en Licencia, obtener el dominio y el identificador que muestra la pantalla y solicitar la licencia correspondiente; activarla antes de comprobar el escritorio, CSS/JavaScript, operaciones habituales, PDF y copias. No se debe repetir el instalador ni reimportar la base de datos solo por el bloqueo de licencia.
 
-- `2026_12_24_100000_add_invitations_to_registrations_table`: datos de invitaciones, sin declarar invitaciones las inscripciones antiguas.
-- `2026_12_25_100000_create_whatsapp_templates_table`: catálogo de plantillas, inicialmente vacío.
-
-Comprobar el alta desde un evento abierto, las invitaciones gratuitas sin movimientos económicos, la preparación manual de mensajes y los permisos de comunicaciones. Las plantillas se gestionan en Configuración → Plantillas → Plantillas de WhatsApp. Los perfiles no administradores necesitan los permisos correspondientes; no habilitarlos sin revisar las funciones de cada usuario.
+Comprobar también la agrupación y el comportamiento de acordeón del menú lateral. Generar y verificar una copia nueva después de actualizar. Las funciones incorporadas en 1.7.0 (invitaciones, alta contextual de inscripciones, WhatsApp y sus plantillas, etc.) permanecen disponibles con licencia válida.
 
 Si se detecta un fallo, conservar el diagnóstico y los respaldos y revisar el estado antes de reintentar o restaurar.
 
@@ -146,19 +160,19 @@ php artisan up
 
 El comando de diagnóstico no cambia datos; el modo `--apply` traslada los archivos y actualiza las referencias. Los archivos huérfanos se preservan en almacenamiento privado para revisión. No eliminar manualmente las copias antiguas sin comprobar las referencias y el resultado del traslado.
 
-En instalaciones nuevas de 1.7.0 las fotografías se guardan directamente en privado, por lo que este procedimiento de traslado no es necesario. Si una ficha conserva una referencia antigua sin archivo privado válido, el formulario no carga la referencia como una fotografía existente: permite editar otros datos y conserva la referencia hasta sustituirla por una nueva fotografía. No elimina archivos ni migra fotos de forma automática.
+Desde 1.7.0, en instalaciones nuevas las fotografías se guardan directamente en privado, por lo que este procedimiento de traslado no es necesario. Si una ficha conserva una referencia antigua sin archivo privado válido, el formulario no carga la referencia como una fotografía existente: permite editar otros datos y conserva la referencia hasta sustituirla por una nueva fotografía. No elimina archivos ni migra fotos de forma automática.
 
 ## Copias, recuperación y seguridad
 
 - Las copias SQL autenticadas pueden comprobarse sin ejecutar el SQL mediante `php artisan asovec:restore NOMBRE.sql --check`.
-- Una copia completa ZIP incluye datos y los archivos contemplados por su manifiesto; no equivale a una copia del código completo, de `.env` o de toda la máquina. Las copias protegidas `.asovec` requieren conservar el código de recuperación en un lugar seguro independiente de la copia.
+- Una copia completa ZIP incluye datos y los archivos contemplados por su manifiesto; no equivale a una copia del código completo, de `.env`, del directorio privado de licencias o de toda la máquina. Las copias portables no incluyen la licencia ni la identidad de instalación: al restaurar se conserva la licencia del destino. Las copias protegidas `.asovec` requieren conservar el código de recuperación en un lugar seguro independiente de la copia.
 - Utilizar las funciones de verificación, importación y restauración de AsoVec según el origen, versión y motor. La comprobación de un archivo no equivale a haber probado una restauración completa en un destino independiente.
 - No ejecutar SQL de procedencia desconocida ni sobrescribir un destino operativo con pruebas de restauración. Mantener los respaldos y secretos fuera del repositorio y de la raíz pública.
-- La 1.7.0 modifica el esquema de datos y la huella de migraciones. Las copias de una versión anterior no son directamente intercambiables con las de 1.7.0; para recuperar un estado anterior utilizar un entorno independiente con su código y esquema compatibles. Generar y verificar nuevas copias tras actualizar.
+- La 1.8.0 conserva el esquema y las 28 migraciones de 1.7.0. Se admite explícitamente el paso de copias de 1.7.0 a 1.8.0, siempre que se superen las comprobaciones de autenticidad, estructura, migraciones y destino aplicables; no se admite el sentido inverso. Las copias de 1.6.2 y anteriores requieren una versión de código y estructura compatible. Generar y verificar nuevas copias tras actualizar.
 
 ## Resolución de errores
 
-Si el asistente web falla después de comprobar la conexión, no repetir la instalación a ciegas: el controlador actual escribe `APP_INSTALLED=true` antes de ejecutar migraciones y crear el administrador. Revisar primero el estado de la base de datos y de `.env`; comprobar si se han creado tablas y el administrador y consultar los registros del servidor y Laravel. Esta limitación permanece en 1.7.0. En una instalación de desarrollo exclusiva y desechable puede prepararse de nuevo un destino vacío después de identificar la causa. No aplicar ese procedimiento a una instalación con datos reales.
+Si el asistente web falla después de comprobar la conexión, no repetir la instalación a ciegas: el controlador actual escribe `APP_INSTALLED=true` antes de ejecutar migraciones y crear el administrador. Revisar primero el estado de la base de datos y de `.env`; comprobar si se han creado tablas y el administrador y consultar los registros del servidor y Laravel. Esta limitación permanece en 1.8.0. El asistente comprueba previamente que PHP web dispone de Sodium con soporte Ed25519 y que el dominio es apto para licencia. En una instalación de desarrollo exclusiva y desechable puede prepararse de nuevo un destino vacío después de identificar la causa. No aplicar ese procedimiento a una instalación con datos reales.
 
 No ejecutar dos instaladores a la vez ni abrir el asistente mientras se prepara el proyecto. `install.php` no es una ruta web: se limita a CLI y debe quedar fuera de `public/`. Si detecta una instalación existente, mantenimiento o restauración pendiente, se detiene. No sustituir `.env`, no regenerar `APP_KEY` en una instalación existente y no borrar bases de datos para resolver errores.
 

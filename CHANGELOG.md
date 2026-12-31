@@ -1,5 +1,32 @@
 # Historial de cambios de AsoVec
 
+## 1.8.0
+
+### Navegación y presentación
+
+- Menú lateral reorganizado en Inicio, Socios y cuotas, Eventos y ventas, Contabilidad, Comunicaciones, Documentación, Configuración y Administración del sistema. Se conserva Actualizar en el menú de usuario.
+- Comportamiento de acordeón: al abrir un grupo se cierran los demás; al navegar se conserva visible el grupo de la página activa. Los controles internos de subnavegación mantienen su comportamiento.
+- Selector de archivos de licencia con presentación coherente con las copias de seguridad.
+
+### Licencias de uso
+
+- Activación independiente por dominio exacto e identificador de instalación, con licencias temporales o permanentes firmadas digitalmente mediante Ed25519. Validación local sin servicio de licencias externo; la clave privada de emisión no está incluida en AsoVec.
+- Pantalla de administración del estado de licencia, solicitud de datos de activación, carga del archivo `.avlic` o del código recibido, aviso de caducidad próxima y renovación o sustitución por una licencia permanente.
+- Los archivos de licencia, identidad y control temporal se guardan bajo permisos privados. Se detectan firmas manipuladas, dominio o instalación incorrectos, vencimientos y retrocesos relevantes del reloj observados localmente.
+- Control de acceso en servidor para los módulos, documentos, comunicaciones y acciones Livewire, sin borrar datos cuando no hay licencia válida. El administrador del sistema conserva activación, copias, diagnóstico y actualización; los demás usuarios no pueden acceder a la recuperación administrativa.
+- El instalador comprueba Sodium y el dominio antes de preparar datos. Después de crear el administrador y antes de configurar la asociación se activa la licencia. El control local no garantiza protección absoluta ante modificaciones deliberadas del código o reloj; no existe revocación remota.
+
+### Actualización y recuperación
+
+- Se mantienen las 28 migraciones de 1.7.0; no se modifica el esquema de datos ni se actualizan las versiones bloqueadas de las dependencias. Se declara Sodium como requisito obligatorio de PHP.
+- Las copias portables de datos no incluyen la licencia ni el identificador de instalación. El actualizador y las restauraciones conservan los archivos de licencia del destino.
+- Se admite explícitamente el paso de copias de 1.7.0 a 1.8.0 cuando la firma y las comprobaciones de estructura, migraciones y destino son correctas; no se admite el sentido inverso.
+
+### Validaciones
+
+- Comprobados en el entorno de desarrollo: navegación, emisión y activación temporal y permanente, control de acceso, revocación del acceso tras caducidad de una sesión Livewire abierta, recuperación administrativa sin licencia y copia completa sin archivos de licencia.
+- Las pruebas específicas de la fase de requisitos y copias superaron 42 pruebas y 211 aserciones; una prueba histórica del instalador sigue omitida porque requiere una sesión HTTP completa. La validación final de distribución incluye instalación nueva, actualización real y comprobación de recuperación en destinos independientes.
+
 ## 1.7.0
 
 **Validación funcional y de datos: 25 de diciembre de 2026.**

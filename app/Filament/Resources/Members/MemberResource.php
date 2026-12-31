@@ -33,9 +33,11 @@ class MemberResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Socios';
 
-    protected static ?string $navigationLabel = 'Socios';
+    protected static ?string $navigationLabel = 'Socios y no socios';
 
-    protected static string|UnitEnum|null $navigationGroup = 'Gestión de Socios';
+    protected static string|UnitEnum|null $navigationGroup = 'Socios y cuotas';
+
+    protected static ?int $navigationSort = 10;
 
     public static function form(Schema $schema): Schema
     {

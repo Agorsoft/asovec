@@ -11,6 +11,7 @@ use App\Http\Controllers\FullBackupImportController;
 use App\Http\Controllers\HelpPdfController;
 use App\Http\Controllers\InstallerController;
 use App\Http\Controllers\LabelPrintController;
+use App\Http\Controllers\LicenseActivationController;
 use App\Http\Controllers\MemberImportDownloadController;
 use App\Http\Controllers\MemberPhotoController;
 use App\Http\Controllers\QuotaReceiptController;
@@ -19,6 +20,7 @@ use App\Http\Controllers\TransactionReceiptController;
 use App\Http\Controllers\UpdateStatusController;
 use App\Http\Controllers\WhatsAppOpenController;
 use App\Http\Middleware\AuthorizeDocumentAccess;
+use App\Http\Middleware\RequireValidLicense;
 use App\Http\Middleware\SyncDailyStatuses;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
@@ -53,8 +55,13 @@ Route::get('/', function () {
     );
 })->name('home');
 
-Route::middleware(['auth', 'verified'])->group(function () {
+Route::view('asovec/licencia/bloqueada', 'filament.pages.license-blocked')
+    ->middleware(['auth', 'verified'])->name('asovec.license.blocked');
+
+Route::middleware(['auth', 'verified', RequireValidLicense::class])->group(function () {
     Route::view('dashboard', 'dashboard')->name('dashboard');
+    Route::post('asovec/licencia/activar', LicenseActivationController::class)
+        ->middleware('throttle:10,1')->name('asovec.license.activate');
     Route::post('asovec/restauracion/iniciar', DatabaseRestoreStartController::class)
         ->middleware('throttle:5,1')->name('asovec.restore.start');
     Route::get('asovec/copias/{name}', DatabaseBackupDownloadController::class)

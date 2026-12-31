@@ -58,6 +58,36 @@ it('protects environment files, repository metadata, generated files and storage
     }
 });
 
+it('does not replace the identity, license or clock marker during an update or rollback', function () {
+    $base = $this->fixture.'/base';
+    $source = $this->fixture.'/package';
+    $relative = 'storage/app/asovec-licensing';
+    mkdir($base.'/'.$relative, 0700, true);
+    mkdir($source.'/'.$relative, 0700, true);
+    mkdir($source.'/app', 0700);
+    $state = ['installation.id' => str_repeat('a', 32), 'license.txt' => 'original-license', 'last-seen' => '1800000000', 'license.lock' => ''];
+    foreach ($state as $name => $contents) {
+        file_put_contents($base.'/'.$relative.'/'.$name, $contents);
+        chmod($base.'/'.$relative.'/'.$name, 0600);
+        file_put_contents($source.'/'.$relative.'/'.$name, 'replacement');
+    }
+    file_put_contents($source.'/app/New.php', 'new');
+    $files = updaterInvoke($this->updater, 'packageFiles', $source);
+    expect(array_keys($files))->toBe(['app/New.php']);
+    foreach ($files as $name => $path) {
+        updaterInvoke($this->updater, 'remember', $name);
+        updaterInvoke($this->updater, 'installFile', $path, $name);
+    }
+    foreach ($state as $name => $contents) {
+        expect(file_get_contents($base.'/'.$relative.'/'.$name))->toBe($contents);
+    }
+    updaterInvoke($this->updater, 'rollback', fn ($line) => null);
+    foreach ($state as $name => $contents) {
+        expect(file_get_contents($base.'/'.$relative.'/'.$name))->toBe($contents)
+            ->and(fileperms($base.'/'.$relative.'/'.$name) & 0777)->toBe(0600);
+    }
+});
+
 it('detects an outer GitHub folder without mistaking a partial app directory for it', function () {
     $dir = $this->fixture.'/package';
     mkdir($dir.'/app');

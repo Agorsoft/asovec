@@ -20,9 +20,9 @@ class DatabaseBackupsPage extends Page
 
     protected static ?string $title = 'Copias de seguridad';
 
-    protected static string|UnitEnum|null $navigationGroup = 'Configuración';
+    protected static string|UnitEnum|null $navigationGroup = 'Administración del sistema';
 
-    protected static ?int $navigationSort = 90;
+    protected static ?int $navigationSort = 30;
 
     protected string $view = 'filament.pages.database-backups';
 

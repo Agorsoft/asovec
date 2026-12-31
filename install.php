@@ -148,6 +148,9 @@ if (PHP_OS_FAMILY === 'Windows') {
 if (! function_exists('proc_open')) {
     stop('PHP CLI necesita proc_open habilitado.');
 }
+if (! extension_loaded('sodium') || ! function_exists('sodium_crypto_sign_verify_detached')) {
+    stop('PHP CLI necesita Sodium con soporte Ed25519 para validar las licencias de AsoVec.');
+}
 chdir(__DIR__);
 foreach (['artisan', 'composer.json', 'composer.lock', '.env.example', 'config/asovec-version.json', 'public/index.php'] as $file) {
     if (! is_file($file)) {
@@ -201,7 +204,7 @@ if ($existing) {
     }
 }
 step('PHP '.PHP_VERSION.' y extensiones de producción');
-$extensions = ['pdo_mysql', 'openssl', 'mbstring', 'fileinfo'];
+$extensions = ['pdo_mysql', 'openssl', 'mbstring', 'fileinfo', 'sodium'];
 $lock = jsonFile('composer.lock');
 foreach ($lock['packages'] ?? [] as $package) {
     foreach ($package['require'] ?? [] as $name => $constraint) {
@@ -275,4 +278,4 @@ runCommand([PHP_BINARY, 'artisan', '--version']);
 if (file_get_contents('.env') !== $env) {
     stop('El archivo .env cambió durante la preparación. Revíselo antes de abrir el navegador.');
 }
-echo "\nPREPARACIÓN COMPLETADA\nConfigure el dominio con raíz pública en public/.\nAbra el dominio y complete el asistente de Asovec con una base de datos vacía.\nNo se han ejecutado migraciones desde este script.\n";
+echo "\nPREPARACIÓN COMPLETADA\nConfigure el dominio con raíz pública en public/.\nAbra el dominio (por ejemplo asovec.test; no localhost ni una IP) y complete el asistente con una base de datos vacía.\nActive la licencia desde la cuenta de administrador antes de configurar la asociación.\nNo se han ejecutado migraciones desde este script.\n";

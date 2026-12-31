@@ -130,7 +130,7 @@
         <li>Gestión de eventos</li>
         <li>Inscripciones</li>
         <li>Contabilidad</li>
-        <li>Reportes</li>
+        <li>Documentación</li>
         <li>Configuración</li>
     </ol>
 </div>
@@ -145,12 +145,16 @@
     </p>
     <p>La aplicación está organizada en las siguientes secciones principales accesibles desde el menú lateral:</p>
     <ul>
-        <li><strong>Gestión de Socios</strong> — Socios, cuotas y primera importación.</li>
-        <li><strong>Gestión de Eventos</strong> — Eventos e inscripciones.</li>
+        <li><strong>Inicio</strong> — Panel principal.</li>
+        <li><strong>Socios y cuotas</strong> — Socios y no socios, cuotas y primera importación si no hay socios registrados.</li>
+        <li><strong>Eventos y ventas</strong> — Eventos, ventas e inscripciones.</li>
         <li><strong>Contabilidad</strong> — Registro de transacciones.</li>
-        <li><strong>Reportes</strong> — Impresión de etiquetas y generación de documentos.</li>
-        <li><strong>Configuración</strong> — Datos de la asociación, tipos de cuota y plantillas.</li>
+        <li><strong>Comunicaciones</strong> — Centro de comunicaciones por WhatsApp.</li>
+        <li><strong>Documentación</strong> — Etiquetas postales, generación de documentos y consentimientos.</li>
+        <li><strong>Configuración</strong> — Asociación, tipos de cuota y plantillas.</li>
+        <li><strong>Administración del sistema</strong> — Usuarios y permisos, copias de seguridad y diagnóstico del entorno.</li>
     </ul>
+    <p>Las opciones visibles dependen de los permisos del usuario. Actualizar y Ayuda siguen disponibles en el menú superior de usuario según los permisos correspondientes.</p>
 </section>
 
 {{-- 2. PRIMEROS PASOS --}}
@@ -186,7 +190,7 @@
     <h3>2.3 Importar socios existentes</h3>
     <p>
         Si la asociación ya tiene socios en un sistema anterior, utilice
-        <strong>Gestión de Socios → Primera Importación</strong> para cargar un fichero CSV.
+        <strong>Socios y cuotas → Primera importación</strong> para cargar un fichero CSV.
         Descargue primero la plantilla de ejemplo para conocer el formato exacto de cada columna.
     </p>
 </section>
@@ -195,7 +199,7 @@
 <section>
     <h2>3. Gestión de socios</h2>
     <p>
-        La sección <strong>Gestión de Socios → Socios</strong> centraliza toda la información relativa a las
+        La sección <strong>Socios y cuotas → Socios y no socios</strong> centraliza toda la información relativa a las
         personas vinculadas a la asociación.
     </p>
 
@@ -235,7 +239,7 @@
     <h2>4. Cuotas</h2>
     <p>
         Las cuotas representan los pagos periódicos de los socios activos.
-        Se gestionan desde <strong>Gestión de Socios → Cuotas</strong>.
+        Se gestionan desde <strong>Socios y cuotas → Cuotas</strong>.
     </p>
 
     <h3>4.1 Generación de cuotas</h3>
@@ -272,7 +276,7 @@
     <h2>5. Gestión de eventos</h2>
     <p>
         Los eventos permiten organizar actividades y gestionar inscripciones de socios y acompañantes.
-        Se accede desde <strong>Gestión de Eventos → Eventos</strong>.
+        Se accede desde <strong>Eventos y ventas → Eventos</strong>.
     </p>
 
     <h3>5.1 Crear un evento</h3>
@@ -294,7 +298,7 @@
 <section>
     <h2>6. Inscripciones</h2>
     <p>
-        Se gestionan desde <strong>Gestión de Eventos → Inscripciones</strong>
+        Se gestionan desde <strong>Eventos y ventas → Inscripciones</strong>
         o desde la ficha del evento.
     </p>
 
@@ -332,18 +336,18 @@
 
 {{-- 8. REPORTES --}}
 <section>
-    <h2>8. Reportes</h2>
+    <h2>8. Documentación</h2>
 
     <h3>8.1 Imprimir etiquetas postales</h3>
     <p>
-        <strong>Reportes → Imprimir etiquetas</strong> genera un PDF con etiquetas postales para los socios seleccionados.
+        <strong>Documentación → Etiquetas postales</strong> genera un PDF con etiquetas postales para los socios seleccionados.
         Configure la plantilla de etiqueta (formato físico), los campos a incluir, los filtros de socios,
         la posición inicial en la hoja y si desea una hoja de prueba antes de imprimir en real.
     </p>
 
     <h3>8.2 Generar documentos desde plantilla</h3>
     <p>
-        <strong>Reportes → Imprimir plantilla</strong> genera documentos Word (DOCX) personalizados
+        <strong>Documentación → Generar documentos</strong> genera documentos Word (DOCX) personalizados
         para uno o varios socios. Seleccione la plantilla y los socios; la aplicación descargará un DOCX
         con los datos de cada socio sustituidos en las variables de la plantilla.
     </p>
@@ -355,7 +359,7 @@
 
     <h3>9.1 Plantillas de documentos</h3>
     <p>
-        En <strong>Configuración → Plantillas de documentos</strong> suba plantillas Word (DOCX)
+        En <strong>Configuración → Plantillas → Plantillas de documentos</strong> suba plantillas Word (DOCX)
         con variables en formato <code>@{{nombre_variable}}</code>. Las variables disponibles se detectan
         automáticamente. Pulse <strong>Vista previa</strong> para ver el resultado antes de usarla.
     </p>
@@ -365,7 +369,7 @@
 
     <h3>9.2 Plantillas de etiquetas</h3>
     <p>
-        En <strong>Configuración → Plantillas de etiquetas</strong> configure los formatos físicos
+        En <strong>Configuración → Plantillas → Plantillas de etiquetas</strong> configure los formatos físicos
         de hojas de etiquetas: marca, modelo, dimensiones, márgenes, número de columnas y filas.
         Puede crear formatos personalizados si su etiqueta no está disponible de serie.
     </p>

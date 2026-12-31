@@ -5,17 +5,18 @@ namespace App\Providers\Filament;
 use App\Filament\Pages\HelpPage;
 use App\Filament\Pages\UpdatePage;
 use App\Http\Middleware\RedirectToAssociationSetup;
+use App\Http\Middleware\RequireValidLicense;
 use Filament\Actions\Action;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
 use Filament\Navigation\NavigationGroup;
-use Filament\Pages\Dashboard;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
 use Filament\Support\Icons\Heroicon;
+use Filament\View\PanelsRenderHook;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
@@ -52,13 +53,15 @@ class AdminPanelProvider extends PanelProvider
             ->font('Poppins')
             ->brandLogo(asset('images/logo.svg'))
             ->favicon(asset('images/favicon.svg'))
-            ->sidebarWidth('w-1/4')
+            ->sidebarWidth('19rem')
+            ->sidebarCollapsibleOnDesktop()
+            ->renderHook(
+                PanelsRenderHook::BODY_END,
+                fn (): string => view('filament.components.sidebar-accordion')->render(),
+            )
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\Filament\Pages')
             ->discoverClusters(in: app_path('Filament/Clusters'), for: 'App\Filament\Clusters')
-            ->pages([
-                Dashboard::class,
-            ])
             ->discoverWidgets(in: app_path('Filament/Widgets'), for: 'App\Filament\Widgets')
             ->widgets([])
             ->middleware([
@@ -75,13 +78,14 @@ class AdminPanelProvider extends PanelProvider
             ])
             ->authMiddleware([
                 Authenticate::class,
-            ])
+                RequireValidLicense::class,
+            ], isPersistent: true)
             ->navigationGroups([
                 NavigationGroup::make()
-                    ->label('Gestión de Socios')
+                    ->label('Socios y cuotas')
                     ->icon(Heroicon::OutlinedUsers),
                 NavigationGroup::make()
-                    ->label('Gestión de Eventos')
+                    ->label('Eventos y ventas')
                     ->icon(Heroicon::OutlinedCalendar)
                     ->collapsed(),
                 NavigationGroup::make()
@@ -93,12 +97,16 @@ class AdminPanelProvider extends PanelProvider
                     ->icon(Heroicon::OutlinedChatBubbleLeftRight)
                     ->collapsed(),
                 NavigationGroup::make()
-                    ->label('Reportes')
-                    ->icon(Heroicon::OutlinedChartBar)
+                    ->label('Documentación')
+                    ->icon(Heroicon::OutlinedDocumentText)
                     ->collapsed(),
                 NavigationGroup::make()
                     ->label('Configuración')
                     ->icon(Heroicon::OutlinedCog6Tooth)
+                    ->collapsed(),
+                NavigationGroup::make()
+                    ->label('Administración del sistema')
+                    ->icon(Heroicon::OutlinedShieldCheck)
                     ->collapsed(),
             ]);
     }
